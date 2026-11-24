@@ -1815,6 +1815,12 @@ export async function createShapeScenePool({ hosts, isVisible, onActivity }) {
           timing: def.ballTiming,
           onPhase: def.showStatus === false ? undefined : bindBallStatusPill(host)
         })
+        if (host.moduleId === 'nanoscale') {
+          // Broader, smooth white frost at the rim; the centre stays clear.
+          ball.shellUniforms.uFresnelPow.value = 0.6 // lower values = stronger effect
+          ball.shellUniforms.uRimAlpha.value = 1
+          ball.shellUniforms.uRimStart.value = 0.25
+        }
         ball.group.scale.setScalar(ballScale)
         ball.tileMesh.castShadow = true
         ball.coreMesh.castShadow = true

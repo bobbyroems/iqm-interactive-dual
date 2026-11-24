@@ -65,7 +65,7 @@ export function createFrostShell(THREE) {
     uColor: { value: new THREE.Color('#ffffff').convertSRGBToLinear() },
     uBaseAlpha: { value: 0 }, // clear centre; the shell reads only at the rim
     uRimAlpha: { value: 0.856 },
-    uFresnelPow: { value: 8 },
+    uFresnelPow: { value: 8 }, // rim falloff power
     uRimStart: { value: 0 }, // raise to confine the glass to the silhouette
     uBackAlpha: { value: 0 },
     uGrain: { value: 0 }
@@ -699,6 +699,7 @@ export function createErrorCorrectionBall({
     tileMesh,
     coreMesh,
     glossMesh,
+    shellUniforms,
     update,
     dispose() {
       geometry.dispose()
