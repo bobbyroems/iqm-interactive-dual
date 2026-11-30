@@ -806,13 +806,15 @@
    pill — fix that and this can go back to the board's own number. */
 .qvc-flip[data-stage='ready'] .qvc-flip__hint,
 .qvc-flip[data-stage='reframed'] .qvc-flip__hint,
+.qvc-flip[data-stage='retry'] .qvc-flip__hint,
 .qvc-flip[data-stage='landed'] .qvc-flip__hint {
   top: 1230px;
 }
 
 /* Directly under the narration that drops below the airborne coin, roughly a
    couple of lines beneath it so it reads as belonging to that copy. */
-.qvc-flip[data-stage='bullet'] .qvc-flip__hint {
+.qvc-flip[data-stage='bullet'] .qvc-flip__hint,
+.qvc-flip[data-stage='retrying'] .qvc-flip__hint {
   top: 2120px;
 }
 

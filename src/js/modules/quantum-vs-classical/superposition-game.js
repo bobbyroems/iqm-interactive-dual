@@ -1,12 +1,13 @@
 import { withSceneSetup } from '../../core/scene-setup.js'
 import { warmSceneVariants } from '../../core/warm-scene-variants.js'
+import { createSuperpositionPhysics } from './superposition-physics.js'
 /*
  * Superposition — "One toss. Two possibilities."
  * Port of the client's module-01a coin bullet-time prototype (ref/3js):
  * swipe up to flip; at the apex time dilates and two counter-rotating
  * outcomes coexist inside a Bloch shell; one survives, lands, and advances
- * its tally. Interactions and physics follow the prototype; the coin model,
- * materials and lighting are the kiosk's quarter + studio rig.
+ * its tally. Rapier drives the toss and reads the landed face; the coin model,
+ * materials and lighting remain the kiosk's quarter + studio rig.
  */
 
 import { sound } from '../../core/kiosk-audio.js'
@@ -27,20 +28,11 @@ import {
 
 const BULLET_DURATION = 5
 const BULLET_SPHERE_OPACITY = 0.5
-const COIN_THICKNESS = 0.15
 const FLOOR_Y = -1.75
-/*
- * Stacking at the floor, spaced just enough not to z-fight: grid at +0.003,
- * contact shadow at +0.005, the coin's underside at +0.007. The coin's origin
- * is its centre, so resting it on the ground means clearing half its own
- * thickness — the old flat +0.2 left it hovering a visible ~0.13 above the grid.
- */
 const COIN_REST_CLEARANCE = 0.007
-const START_Y = FLOOR_Y + COIN_REST_CLEARANCE + (COIN_THICKNESS / 2)
-const PEAK_Y = 1.2
-const GRAVITY = -11.5
-const LAUNCH_VELOCITY = Math.sqrt(2 * Math.abs(GRAVITY) * (PEAK_Y - START_Y))
-/* Ground contact shadow. The resting coin sits only ~0.13 units off the floor,
+// Reserve headroom for the Bloch shell even on the strongest swipe.
+const PEAK_Y = 1.3
+/* Ground contact shadow. The resting coin sits just above the floor,
    so its shadow wants to be dark and tight against the rim — a wide, soft one
    reads as the coin hovering well above the grid. It spreads and fades only as
    the coin actually climbs. */
@@ -118,6 +110,20 @@ const STAGE_COPY = Object.freeze({
     emphasis: '',
     hint: 'Swipe up to flip the coin again',
     place: 'high'
+  }),
+  retry: Object.freeze({
+    title: "Let's try that again",
+    body: 'The coin did not land flat. No result has been counted.',
+    emphasis: '',
+    hint: 'Swipe up to try again',
+    place: 'high'
+  }),
+  retrying: Object.freeze({
+    title: 'Tossing again',
+    body: 'No clear landing. No result was counted.',
+    emphasis: '',
+    hint: 'Watch the coin settle',
+    place: 'low'
   })
 })
 
@@ -154,6 +160,18 @@ export function createSuperpositionGame(host, options) {
 async function buildSuperpositionGame(host, { assets, RoomEnvironment, onActivity, openGame, onGameComplete, band, popupHost, signal }, defer) {
   const { THREE, geometry } = assets
   const TAU = Math.PI * 2
+  geometry.computeBoundingBox()
+  const { min, max } = geometry.boundingBox
+  const physics = await createSuperpositionPhysics({
+    radius: Math.max(max.x - min.x, max.z - min.z) / 2,
+    halfHeight: (max.y - min.y) / 2,
+    floorY: FLOOR_Y + COIN_REST_CLEARANCE,
+    peakY: PEAK_Y,
+    onImpact: () => sound.coinDrop(),
+    signal
+  })
+  defer(() => physics.dispose())
+  signal?.throwIfAborted()
 
   const wrapper = document.createElement('div')
   wrapper.innerHTML = gameMarkup().trim()
@@ -314,7 +332,9 @@ async function buildSuperpositionGame(host, { assets, RoomEnvironment, onActivit
   ghostMaterial.opacity = 0
   ghostMaterial.depthWrite = false
   const alternateCoin = new THREE.Mesh(geometry, ghostMaterial)
-  primaryCoin.position.set(0, START_Y, 0)
+  const bulletStartRotation = new THREE.Quaternion()
+  const inverseBulletStartRotation = new THREE.Quaternion()
+  physics.syncMesh(primaryCoin)
   alternateCoin.position.copy(primaryCoin.position)
   alternateCoin.visible = false
   scene.add(primaryCoin, alternateCoin)
@@ -462,18 +482,15 @@ async function buildSuperpositionGame(host, { assets, RoomEnvironment, onActivit
   })
 
   let state = STATE.READY
-  let velocityY = 0
-  let flipAngle = 0
-  let spinVelocity = 0
-  let alternateAngle = 0
   let bulletElapsed = 0
   let bulletBlend = 0
   let fadeBlend = 0
-  let selectedResult = 'Heads'
+  let selectedResult = ''
   /* Which throw this is. 0 before anything has been flipped, 1 for the ordinary
      coin, 2 and up for the qubit. It gates both the copy and bullet time. */
   let flipPass = 0
-  let targetAngle = 0
+  let launchStrength = 1
+  let automaticRetries = 0
   let pointerActive = false
   let pointerStartY = 0
   let pointerCurrentY = 0
@@ -491,6 +508,9 @@ async function buildSuperpositionGame(host, { assets, RoomEnvironment, onActivit
      and lands on the reframing that turns the coin into a qubit. Every flip
      after it is the quantum one and gets the bullet-time narration. */
   function stageForState(currentState, pass) {
+    if (automaticRetries > 0 && (currentState === STATE.RISING || currentState === STATE.FALLING)) {
+      return 'retrying'
+    }
     const classicalPass = pass <= 1
     switch (currentState) {
       case STATE.RISING:
@@ -600,15 +620,12 @@ async function buildSuperpositionGame(host, { assets, RoomEnvironment, onActivit
   }
 
   function reset() {
-    velocityY = 0
-    flipAngle = 0
-    alternateAngle = 0
-    spinVelocity = 0
+    physics.reset()
     bulletElapsed = 0
     bulletBlend = 0
     fadeBlend = 0
-    primaryCoin.position.set(0, START_Y, 0)
-    primaryCoin.rotation.set(0, 0, 0)
+    selectedResult = ''
+    physics.syncMesh(primaryCoin)
     primaryCoin.scale.setScalar(1)
     alternateCoin.position.copy(primaryCoin.position)
     alternateCoin.rotation.copy(primaryCoin.rotation)
@@ -624,7 +641,6 @@ async function buildSuperpositionGame(host, { assets, RoomEnvironment, onActivit
 
   function launch(strength = 1) {
     if (state !== STATE.READY && state !== STATE.LANDED) return
-    if (state === STATE.LANDED) reset()
     /* Throwing again inside the popup's delay means they are not finished, so
        it is dropped rather than landing over a coin already back in the air.
        The next result arms it afresh. The band keeps its offer: it does not
@@ -633,12 +649,11 @@ async function buildSuperpositionGame(host, { assets, RoomEnvironment, onActivit
     upNextCard.withdraw()
 
     flipPass += 1
-    selectedResult = Math.random() > 0.5 ? 'Heads' : 'Tails'
-    velocityY = LAUNCH_VELOCITY * THREE.MathUtils.clamp(strength, 0.92, 1.12)
-    spinVelocity = 11.5 * THREE.MathUtils.clamp(strength, 0.94, 1.14)
+    selectedResult = ''
+    automaticRetries = 0
+    launchStrength = strength
+    physics.launch(strength, { pauseAtApex: flipPass > 1 })
     sound.coinFlip()
-    flipAngle = 0
-    alternateAngle = 0
     bulletElapsed = 0
     bulletBlend = 0
     fadeBlend = 0
@@ -646,56 +661,25 @@ async function buildSuperpositionGame(host, { assets, RoomEnvironment, onActivit
   }
 
   function enterBulletTime() {
-    primaryCoin.position.y = PEAK_Y
     alternateCoin.position.copy(primaryCoin.position)
     alternateCoin.rotation.copy(primaryCoin.rotation)
-    alternateAngle = flipAngle
+    bulletStartRotation.copy(primaryCoin.quaternion)
+    inverseBulletStartRotation.copy(bulletStartRotation).invert()
     alternateCoin.visible = true
-    velocityY = 0
     bulletElapsed = 0
     setState(STATE.BULLET)
   }
 
-  function resolveOutcome({ fromBullet = true } = {}) {
-    const primarySurvives = selectedResult === 'Heads'
-    /* Only bullet time puts a second coin in the air to collapse into. Coming
-       straight off the apex there is nothing to swap, so the coin that is
-       already spinning simply spins on to the face it landed on. */
-    if (!primarySurvives && fromBullet) {
-      flipAngle = alternateAngle
-      primaryCoin.rotation.copy(alternateCoin.rotation)
-    }
-    const finalPhase = selectedResult === 'Heads' ? 0 : Math.PI
-    const direction = primarySurvives ? 1 : -1
-    const currentTurn = (flipAngle - finalPhase) / TAU
-    targetAngle = (
-      direction > 0 ? Math.ceil(currentTurn + 1.25) : Math.floor(currentTurn - 1.25)
-    ) * TAU + finalPhase
+  function resumeFall() {
+    physics.resume()
     fadeBlend = 1
-    velocityY = -0.62
     updateSphereOverlay(0)
     setState(STATE.FALLING)
   }
 
-  function updateReady(delta) {
-    primaryCoin.rotation.y += delta * 0.16
-    /* No idle bob: a coin lying on the ground does not hover. The slow yaw
-       above is all the life it needs while it waits to be flipped. */
-    primaryCoin.position.y = START_Y
-    contactShadow.material.opacity = SHADOW_REST_OPACITY
-    contactShadow.scale.set(SHADOW_REST_SCALE, SHADOW_REST_SCALE, 1)
-  }
-
-  function updateRising(delta) {
-    velocityY += GRAVITY * delta
-    primaryCoin.position.y += velocityY * delta
-    flipAngle += spinVelocity * delta
-    primaryCoin.rotation.x = flipAngle
-    primaryCoin.rotation.z = Math.sin(flipAngle * 0.24) * 0.08
-    primaryCoin.position.x = Math.sin(flipAngle * 0.18) * 0.08
-
+  function updateContactShadow() {
     const heightProgress = THREE.MathUtils.clamp(
-      (primaryCoin.position.y - START_Y) / (PEAK_Y - START_Y),
+      (primaryCoin.position.y - FLOOR_Y) / (PEAK_Y - FLOOR_Y),
       0,
       1
     )
@@ -706,14 +690,8 @@ async function buildSuperpositionGame(host, { assets, RoomEnvironment, onActivit
     )
     const shadowScale = THREE.MathUtils.lerp(SHADOW_REST_SCALE, SHADOW_AIR_SCALE, heightProgress)
     contactShadow.scale.set(shadowScale, shadowScale, 1)
-
-    if (velocityY <= 0.12 || primaryCoin.position.y >= PEAK_Y) {
-      /* The ordinary coin just falls. Bullet time, the sphere and the whole
-         superposition narration belong to the qubit, which is the throw after
-         this one. */
-      if (flipPass <= 1) resolveOutcome({ fromBullet: false })
-      else enterBulletTime()
-    }
+    contactShadow.position.x = primaryCoin.position.x
+    contactShadow.position.z = primaryCoin.position.z
   }
 
   function updateBullet(delta, elapsed) {
@@ -725,21 +703,17 @@ async function buildSuperpositionGame(host, { assets, RoomEnvironment, onActivit
       : 1
     bulletBlend = intro * outro
 
-    const slowDelta = delta * 0.07
-    flipAngle += spinVelocity * slowDelta
-    alternateAngle -= spinVelocity * slowDelta
-    primaryCoin.rotation.x = flipAngle
-    alternateCoin.rotation.x = alternateAngle
-    primaryCoin.rotation.z = Math.sin(elapsed * 0.42) * 0.045
-    alternateCoin.rotation.z = -Math.sin(elapsed * 0.42) * 0.045
+    alternateCoin.quaternion.copy(primaryCoin.quaternion)
+      .multiply(inverseBulletStartRotation).invert().multiply(bulletStartRotation)
 
     /* Both outcomes start at centre, then slide equal distances apart. */
     const separation = 0.22 * bulletBlend
     const offset = separation * 0.5
-    primaryCoin.position.set(-offset, PEAK_Y, 0)
-    alternateCoin.position.set(offset, PEAK_Y, -0.05)
+    alternateCoin.position.copy(primaryCoin.position)
+    primaryCoin.position.x -= offset
+    alternateCoin.position.x += offset
+    alternateCoin.position.z -= 0.05
     const pulse = 1 + Math.sin(elapsed * 1.35) * 0.012 * bulletBlend
-    primaryCoin.scale.setScalar(pulse)
     alternateCoin.scale.setScalar(2 - pulse)
     syncSphereOverlayTransform()
     if (bulletBlend > 0.001) updateArrowMotion(delta)
@@ -748,44 +722,20 @@ async function buildSuperpositionGame(host, { assets, RoomEnvironment, onActivit
     ghostMaterial.opacity = bulletBlend * 0.72
     blueLight.intensity = bulletBlend * 2.8
 
-    if (bulletElapsed >= BULLET_DURATION) resolveOutcome()
+    if (bulletElapsed >= BULLET_DURATION) resumeFall()
   }
 
   function updateFalling(delta) {
-    velocityY += GRAVITY * delta
-    primaryCoin.position.y += velocityY * delta
-
-    const distance = Math.max(0.001, primaryCoin.position.y - START_Y)
-    const totalDistance = PEAK_Y - START_Y
-    const fallProgress = 1 - THREE.MathUtils.clamp(distance / totalDistance, 0, 1)
-    const easedFall = smoothstep(fallProgress)
-
-    flipAngle = THREE.MathUtils.lerp(flipAngle, targetAngle, Math.min(1, delta * (2.4 + easedFall * 8)))
-    primaryCoin.rotation.x = flipAngle
-    primaryCoin.rotation.z *= Math.max(0, 1 - delta * 5)
-    primaryCoin.position.x *= Math.max(0, 1 - delta * 5)
-
     fadeBlend = Math.max(0, fadeBlend - delta * 1.85)
     ghostMaterial.opacity = fadeBlend * 0.72
     alternateCoin.position.lerp(primaryCoin.position, Math.min(1, delta * 4))
     alternateCoin.scale.setScalar(0.98 + fadeBlend * 0.02)
     blueLight.intensity = fadeBlend * 1.2
 
-    contactShadow.material.opacity = THREE.MathUtils.lerp(
-      SHADOW_AIR_OPACITY,
-      SHADOW_REST_OPACITY,
-      easedFall
-    )
-    const shadowScale = THREE.MathUtils.lerp(SHADOW_AIR_SCALE, SHADOW_REST_SCALE, easedFall)
-    contactShadow.scale.set(shadowScale, shadowScale, 1)
-
-    if (primaryCoin.position.y <= START_Y) {
-      primaryCoin.position.set(0, START_Y, 0)
-      primaryCoin.rotation.set(targetAngle, 0, 0)
-      primaryCoin.scale.setScalar(1)
+    if (physics.status === 'landed') {
+      selectedResult = physics.result
       alternateCoin.visible = false
       blueLight.intensity = 0
-      sound.coinDrop()
       setState(STATE.LANDED)
       tallyCounts[selectedResult] = Math.min(99, tallyCounts[selectedResult] + 1)
       renderTally(selectedResult)
@@ -825,10 +775,27 @@ async function buildSuperpositionGame(host, { assets, RoomEnvironment, onActivit
     }
   }
 
-  function updateLanded(delta) {
-    contactShadow.material.opacity = THREE.MathUtils.lerp(contactShadow.material.opacity, SHADOW_REST_OPACITY, Math.min(1, delta * 3))
-    contactShadow.scale.x = THREE.MathUtils.lerp(contactShadow.scale.x, SHADOW_REST_SCALE, Math.min(1, delta * 3))
-    contactShadow.scale.y = THREE.MathUtils.lerp(contactShadow.scale.y, SHADOW_REST_SCALE, Math.min(1, delta * 3))
+  function retryToss() {
+    const reason = physics.retryReason
+    console.warn('Superposition toss needs a retry.', reason)
+    if (automaticRetries >= 2) {
+      flipPass -= 1
+      reset()
+      setStage('retry')
+      announce.textContent = 'No clear landing. Swipe up to try again; no result was counted.'
+      return
+    }
+    automaticRetries += 1
+    physics.reset()
+    // A retry belongs to the same lesson pass; do not repeat the five-second hold.
+    physics.launch(launchStrength)
+    alternateCoin.visible = false
+    ghostMaterial.opacity = 0
+    blueLight.intensity = 0
+    updateSphereOverlay(0)
+    setState(STATE.RISING)
+    announce.textContent = 'No clear landing. Tossing again; no result was counted.'
+    sound.coinFlip()
   }
 
   function onPointerDown(event) {
@@ -884,20 +851,24 @@ async function buildSuperpositionGame(host, { assets, RoomEnvironment, onActivit
   window.addEventListener('resize', resize)
   defer(() => { resizeObserver.disconnect(); window.removeEventListener('resize', resize) })
 
-  const clock = new THREE.Clock()
-  let animationFrame = 0
-  defer(() => cancelAnimationFrame(animationFrame))
-  function animate() {
+  const timer = new THREE.Timer()
+  timer.connect(document)
+  defer(() => timer.dispose())
+  defer(() => renderer.setAnimationLoop(null))
+  function animate(time) {
     if (disposed) return
-    animationFrame = requestAnimationFrame(animate)
-    const delta = Math.min(clock.getDelta(), 0.035)
-    const elapsed = clock.elapsedTime
+    timer.update(time)
+    const delta = Math.min(timer.getDelta(), 0.1)
+    const elapsed = timer.getElapsed()
 
-    if (state === STATE.READY) updateReady(delta)
-    else if (state === STATE.RISING) updateRising(delta)
-    else if (state === STATE.BULLET) updateBullet(delta, elapsed)
+    physics.update(delta)
+    if (physics.status === 'retry') retryToss()
+    physics.syncMesh(primaryCoin)
+    updateContactShadow()
+    if (state === STATE.RISING && physics.status === 'bullet') enterBulletTime()
+    else if (state === STATE.RISING && physics.status === 'falling') setState(STATE.FALLING)
+    if (state === STATE.BULLET) updateBullet(delta, elapsed)
     else if (state === STATE.FALLING) updateFalling(delta)
-    else if (state === STATE.LANDED) updateLanded(delta)
 
     renderer.render(scene, camera)
     if (!renderer.domElement.classList.contains('is-ready')) {
@@ -912,7 +883,7 @@ async function buildSuperpositionGame(host, { assets, RoomEnvironment, onActivit
   // Include the hidden ghost coin, physical sphere, rings and arrow before
   // is-ready reveals the canvas. The ordinary first toss never draws them.
   await warmSceneVariants(renderer, scene, camera, { signal })
-  animate()
+  renderer.setAnimationLoop(animate)
 
   return {
     restart() {
@@ -941,12 +912,14 @@ async function buildSuperpositionGame(host, { assets, RoomEnvironment, onActivit
       disposed = true
       listeners.abort()
       window.clearTimeout(copySwap)
-      cancelAnimationFrame(animationFrame)
+      renderer.setAnimationLoop(null)
+      timer.dispose()
       cancelUpNextPopup()
       upNextCard.dispose()
       resizeObserver.disconnect()
       window.removeEventListener('resize', resize)
       rig.dispose()
+      physics.dispose()
       disposeObject3DResources(scene, {
         preserve: new Set([
           geometry,

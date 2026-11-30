@@ -171,6 +171,27 @@ src/js/modules/build-nanowire/
 Keep state and cleanup inside the module. Large Three.js scenes and assets are
 loaded only when the user opens the relevant experience.
 
+### Superposition coin physics
+
+The Superposition game packages Rapier locally and steps its coin simulation at
+120 Hz, independently of rendering. Its cylinder collider uses the normalized
+quarter model's dimensions. The first toss is classical; later tosses retain
+the five-second, two-outcome superposition hold before physical falling,
+bouncing and settling resume. Heads/Tails and the tally follow the settled
+coin's orientation, not a preselected result.
+The coin-drop sound plays once at the first floor impact; result text and the
+tally still wait for the coin to settle.
+
+Each toss returns to the central launch point. Swipe strength varies the spin,
+while launch height is bounded to keep the coin and Bloch shell clear of the
+navigation and lesson copy.
+
+An edge landing, escaped coin or unsettled toss is retried at most twice without
+advancing the lesson or tally. If those retries fail, the game asks for another
+swipe. Restart clears the simulation; leaving releases its physics world and
+render loop. Run `node --test test/superposition-physics.test.mjs` for focused
+simulation checks.
+
 See [docs/ASSET-PRODUCTION-NOTES.md](docs/ASSET-PRODUCTION-NOTES.md) before
 replacing the optimized Majorana asset or preparing the Windows package.
 

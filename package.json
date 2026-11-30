@@ -41,6 +41,7 @@
     "node": ">=22.12"
   },
   "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
     "gsap": "^3.14.2",
     "lottie-web": "^5.13.0",
     "three": "^0.185.1"
