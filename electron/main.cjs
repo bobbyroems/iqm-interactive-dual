@@ -426,6 +426,7 @@ function createWindow() {
 
   mainWindow = new BrowserWindow({
     ...windowOptions,
+    icon: path.join(__dirname, 'icon.ico'),
     useContentSize: isWindowed,
     frame: isWindowed,
     resizable: isWindowed,

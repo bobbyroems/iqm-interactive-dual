@@ -76,6 +76,10 @@ application layer—Windows 11 Enterprise must also be configured with Shell
 Launcher and the relevant lockdown policies before deployment. See
 [docs/WINDOWS-KIOSK-SETUP.md](docs/WINDOWS-KIOSK-SETUP.md).
 
+The Electron window and all Windows builds use `electron/icon.ico` (the Bloch
+sphere icon). After replacing it, restart the app for the window icon and rebuild
+the Windows packages for executable and installer icons.
+
 The source for the generated Windows deployment kit lives in
 `deployment/windows/`. Its support tools enable Shell Launcher v2, automatic
 sign-in, edge-swipe lockdown, Keyboard Filter and event-safe power settings.
