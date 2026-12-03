@@ -21,6 +21,7 @@ import { createKioskSettings } from './core/kiosk-settings.js'
 import { configureIdleTimeouts } from './core/idle-timeouts.js'
 import { splitTextForReveal } from './core/text-reveal.js'
 import { ModuleHost } from './core/module-host.js'
+import { resetModuleControlHeight } from './core/module-control-height.js'
 import { ScreenRouter } from './core/screen-router.js'
 import { StageScaler } from './core/stage-scaler.js'
 import { createMajoranaScene } from './modules/build-majorana-2/majorana-scene.js'
@@ -731,6 +732,7 @@ export class KioskApp {
 
   goHome() {
     if (this.isOpeningExperience) return
+    resetModuleControlHeight()
     this.moduleCarousel.setActive(false)
     this.majoranaPreviewController?.setSuspended(true)
     this.activeModuleId = null
@@ -751,6 +753,7 @@ export class KioskApp {
   }
 
   onIdle() {
+    if (!this.isOpeningExperience) resetModuleControlHeight()
     routeIdle({
       activeModuleId: this.activeModuleId,
       goHome: () => this.goHome(),

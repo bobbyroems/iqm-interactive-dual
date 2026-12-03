@@ -17,6 +17,7 @@ import { createModuleBand, UP_NEXT_BANNER_DELAY_MS } from '../core/module-band.j
 import { createUpNextPopup, UP_NEXT_POPUP_DELAY_MS } from '../core/up-next-popup.js'
 import { UP_NEXT_COMPLETE_VISUAL, upNextVisualFor } from '../core/up-next-visuals.js'
 import { areUpNextCardsEnabled, onUpNextCardsChange } from '../core/kiosk-settings.js'
+import { mountModuleControlHeight } from '../core/module-control-height.js'
 import { nextPlayableModule } from './module-registry.js'
 
 /* The board writes the number without its leading zero — "2: A new state of
@@ -56,6 +57,7 @@ export function mountModuleOutro({
 }) {
   const band = createModuleBand({ label: bandLabel(module) })
   root.append(band.element)
+  const disposeControlHeight = mountModuleControlHeight({ root, onActivity })
 
   /* The registry is the single source of truth for the floor route. Concept
      entries without a loader are skipped automatically. */
@@ -127,6 +129,7 @@ export function mountModuleOutro({
       popup?.withdraw()
     },
     dispose() {
+      disposeControlHeight()
       unbindUpNextPreference()
       band.dispose()
       popup?.dispose()

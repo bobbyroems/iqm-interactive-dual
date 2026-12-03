@@ -1,0 +1,266 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { app, BrowserWindow } = require('electron')
+
+const root = path.resolve(__dirname, '..')
+const outputFlag = process.argv.indexOf('--out')
+const output = outputFlag < 0
+  ? fs.mkdtempSync(path.join(os.tmpdir(), 'iqm-module-controls-'))
+  : path.resolve(process.argv[outputFlag + 1])
+fs.mkdirSync(output, { recursive: true })
+app.setPath('userData', path.join(output, 'electron-profile'))
+let server
+let window
+
+function log(message) {
+  console.log(message)
+  fs.appendFileSync(path.join(output, 'results.log'), message + '\n')
+}
+
+async function main() {
+  await app.whenReady()
+  fs.writeFileSync(path.join(output, 'results.log'), '')
+  log('Preparing production module fixture')
+  const { createServer } = await import('vite')
+  const styles = fs.readFileSync(path.join(root, 'src', 'index.html'), 'utf8')
+    .match(/<link rel="stylesheet"[^>]+>/g).join('\n')
+  server = await createServer({
+    configFile: path.join(root, 'vite.config.js'),
+    cacheDir: path.join(output, 'vite-cache'),
+    plugins: [{
+      name: 'module-controls-layout-fixture',
+      configureServer(vite) {
+        vite.middlewares.use('/__module-controls', (_request, response) => {
+          response.setHeader('Content-Type', 'text/html')
+          response.end(`<!doctype html><html><head>${styles}</head><body>
+            <div id="kiosk-stage" style="--stage-scale:0.25">
+              <section class="screen screen--module is-active">
+                <div id="module-host" class="module-host"></div>
+              </section>
+            </div></body></html>`)
+        })
+      }
+    }],
+    server: { host: '127.0.0.1', port: 0, strictPort: false }
+  })
+  await server.listen()
+  window = new BrowserWindow({
+    width: 540, height: 960, useContentSize: true, show: false,
+    webPreferences: { offscreen: true, backgroundThrottling: false, sandbox: true }
+  })
+  const page = window.webContents
+  await window.loadURL('about:blank')
+  page.debugger.attach('1.3')
+  await page.debugger.sendCommand('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+  })
+  await window.loadURL(`http://127.0.0.1:${server.httpServer.address().port}/__module-controls`)
+  const run = source => page.executeJavaScript(source, true)
+  const modules = await run(`(async () => {
+    const { MODULES } = await import('/js/modules/module-registry.js');
+    const { ModuleHost } = await import('/js/core/module-host.js');
+    const { resetModuleControlHeight } = await import('/js/core/module-control-height.js');
+    window.resetHeight = resetModuleControlHeight;
+    window.modules = MODULES;
+    window.activity = 0;
+    window.exits = 0;
+    window.host = new ModuleHost({
+      root: document.getElementById('module-host'), mountTimeoutMs: 90000,
+      onActivity: () => window.activity++,
+      navigate: { menu: () => window.exits++, home: () => window.exits++ }
+    });
+    window.frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    window.waitFor = async predicate => {
+      const deadline = Date.now() + 45000;
+      while (!predicate()) {
+        if (Date.now() > deadline) throw new Error('Module interaction did not settle');
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      await new Promise(resolve => setTimeout(resolve, 500));
+    };
+    window.inspectControls = () => {
+      const root = document.querySelector('[data-control-position]');
+      const header = root.querySelector('[data-height-header]');
+      const band = root.querySelector('.kiosk-module-band');
+      const toggle = root.querySelector('.module-control-height');
+      const origin = document.getElementById('kiosk-stage').getBoundingClientRect();
+      const box = element => {
+        const r = element.getBoundingClientRect();
+        return { top: (r.top - origin.top) * 4, bottom: (r.bottom - origin.top) * 4, left: (r.left - origin.left) * 4, right: (r.right - origin.left) * 4 };
+      };
+      const rect = toggle.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      const visible = element => {
+        for (let node = element; node && node !== root; node = node.parentElement) {
+          const css = getComputedStyle(node);
+          if (node.hidden || css.visibility === 'hidden' || Number(css.opacity) < 0.01 || css.display === 'none') return false;
+        }
+        return element.getBoundingClientRect().width > 1;
+      };
+      return {
+        position: root.dataset.controlPosition,
+        contentOffset: getComputedStyle(root).getPropertyValue('--control-content-y'),
+        experienceTranslate: root.querySelector('.qvc__experience') && getComputedStyle(root.querySelector('.qvc__experience')).translate,
+        label: toggle.textContent.trim(),
+        header: box(header), band: box(band), toggle: box(toggle),
+        toggleReachable: hit === toggle || toggle.contains(hit),
+        text: [...root.querySelectorAll('h2, p')].filter(e => visible(e) && !e.closest('[data-kiosk-chrome], [data-height-header]')).map(e => ({
+          text: e.textContent.trim().slice(0, 100), ...box(e),
+          clipped: getComputedStyle(e).overflow !== 'visible' && (e.scrollWidth > e.clientWidth + 2 || e.scrollHeight > e.clientHeight + 2)
+        }))
+      };
+    };
+    return MODULES.map(m => m.id);
+  })()`)
+
+  const onlyFlag = process.argv.indexOf('--only')
+  const selected = onlyFlag < 0 ? modules : modules.filter(id => process.argv[onlyFlag + 1].split(',').includes(id))
+  for (const id of selected) {
+    log(`Mounting ${id}`)
+    const status = await run(`host.mount(modules.find(m => m.id === ${JSON.stringify(id)})).then(r => ({ status: r.status, error: r.error?.message }))`)
+    assert.equal(status.status, 'active', `${id}: ${status.error}`)
+    await run('document.fonts.ready.then(() => new Promise(resolve => setTimeout(resolve, 500))).then(frame)')
+    const initial = await run('inspectControls()')
+    assert.equal(initial.position, 'raised', `${id}: session reset`)
+    assert.ok(initial.toggleReachable, `${id}: lower button hit target`)
+    assert.equal(initial.header.top, 0, `${id}: raised header`)
+    await run(`(() => {
+      const root = document.querySelector('[data-control-position]');
+      window.previousRoot = root;
+      window.previousMedia = [...root.querySelectorAll('video, canvas, input')];
+      window.previousRanges = [...root.querySelectorAll('input')].map(e => e.value);
+      window.previousState = JSON.stringify(Object.entries(root.dataset).filter(([key]) => !key.startsWith('control')));
+      root.querySelector('.module-control-height').focus();
+    })()`)
+    page.sendInputEvent({ type: 'keyDown', keyCode: 'Space' })
+    page.sendInputEvent({ type: 'keyUp', keyCode: 'Space' })
+    await run('new Promise(resolve => setTimeout(resolve, 400)).then(frame)')
+    const lowered = await run(`(() => {
+      const result = inspectControls();
+      const root = document.querySelector('[data-control-position]');
+      result.sameRoot = previousRoot === root;
+      result.sameMedia = previousMedia.every(e => root.contains(e));
+      result.sameRanges = JSON.stringify(previousRanges) === JSON.stringify([...root.querySelectorAll('input')].map(e => e.value));
+      result.sameState = previousState === JSON.stringify(Object.entries(root.dataset).filter(([key]) => !key.startsWith('control')));
+      result.focusRetained = document.activeElement === root.querySelector('.module-control-height');
+      return result;
+    })()`)
+    assert.equal(lowered.position, 'lowered', `${id}: keyboard lowering`)
+    assert.equal(lowered.header.top, 3720, `${id}: lowered header`)
+    assert.equal(lowered.header.bottom, 3840, `${id}: header inside stage`)
+    assert.ok(Math.abs(lowered.band.bottom - 3720) < 1, `${id}: title band above header`)
+    assert.equal(lowered.toggle.top, 48, `${id}: raise button at top`)
+    assert.ok(lowered.toggleReachable && lowered.sameRoot && lowered.sameMedia && lowered.sameRanges && lowered.sameState && lowered.focusRetained, `${id}: retained interaction/media state: ${JSON.stringify(lowered)}`)
+    const textFailures = lowered.text.filter(t => t.top < 0 || t.bottom > lowered.band.top || t.clipped)
+    fs.appendFileSync(path.join(output, 'results.log'), JSON.stringify({ id, raised: initial, lowered, textFailures }) + '\n')
+    log(`${id}: utility controls and retained state verified`)
+    const image = await page.capturePage()
+    fs.writeFileSync(path.join(output, `${id}-lowered.png`), image.toPNG())
+    assert.deepEqual(textFailures, [], `${id}: visible text must fit above the utility bars`)
+
+    const point = await run(`(() => {
+      const r = document.querySelector('.module-control-height').getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    })()`)
+    await page.debugger.sendCommand('Input.dispatchTouchEvent', {
+      type: 'touchStart', touchPoints: [{ ...point, id: 1 }]
+    })
+    await page.debugger.sendCommand('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await run('new Promise(resolve => setTimeout(resolve, 500)).then(frame)')
+    assert.equal((await run('inspectControls()')).position, 'raised', `${id}: touch raising`)
+    await run(`document.querySelector('.module-control-height').click()`)
+    await run('new Promise(resolve => setTimeout(resolve, 400)).then(frame)')
+
+    if (id === 'quantum-vs-classical') {
+      await run(`(async () => {
+        document.querySelector('[data-qvc-game="superposition"]').click();
+        await waitFor(() => document.querySelector('[data-qvc-root]').dataset.view !== 'menu' && !document.querySelector('[data-qvc-root]').classList.contains('is-transitioning'));
+      })()`)
+      const backReachable = await run(`(() => {
+        const back = document.querySelector('[data-qvc-action="back"]');
+        const r = back.getBoundingClientRect();
+        return back.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      })()`)
+      assert.ok(backReachable, 'QVC: lowered Back must be reachable inside a game')
+      await run(`(async () => {
+        document.querySelector('[data-qvc-action="back"]').click();
+        await waitFor(() => document.querySelector('[data-qvc-root]').dataset.view === 'menu');
+      })()`)
+    }
+
+    if (id === 'states-of-matter') {
+      await run(`(async () => {
+        const slider = document.querySelector('.som__range');
+        slider.value = slider.max;
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+        await waitFor(() => document.querySelector('.som').dataset.phase === 'topoconductor');
+      })()`)
+    }
+    if (id === 'build-majorana-2') {
+      await run(`(async () => {
+        document.querySelector('[data-majorana-action="start"]').click();
+        await waitFor(() => document.querySelector('[data-majorana-root]').dataset.currentView === 'components');
+      })()`)
+    }
+    if (id === 'measurement-based' || id === 'quantum-platform') {
+      const selector = id === 'measurement-based' ? '[data-mbqc-next]' : '[data-qp-advance]'
+      for (let step = 0; step < (id === 'measurement-based' ? 4 : 5); step++) {
+        await run(`(async () => {
+          document.querySelector(${JSON.stringify(selector)}).click();
+          await waitFor(() => {
+            for (const video of document.querySelectorAll('video')) if (!video.paused) video.playbackRate = 16;
+            return !document.querySelector('[data-mbqc-root]') || document.querySelector('[data-mbqc-root]').dataset.phase === 'stable';
+          });
+        })()`)
+        const state = await run('inspectControls()')
+        assert.deepEqual(state.text.filter(t => t.top < 0 || t.bottom > state.band.top || t.clipped), [], `${id}: reading ${step + 1} fits`)
+      }
+    }
+    const advancedImage = await page.capturePage()
+    fs.writeFileSync(path.join(output, `${id}-advanced.png`), advancedImage.toPNG())
+    const advanced = await run('inspectControls()')
+    assert.deepEqual(advanced.text.filter(t => t.top < 0 || t.bottom > advanced.band.top || t.clipped), [], `${id}: advanced content fits`)
+    fs.appendFileSync(path.join(output, 'results.log'), JSON.stringify({ id, advanced }) + '\n')
+    await run(`document.querySelector('[data-control-position] [data-height-header] button:last-child').click()`)
+    assert.ok(await run('exits > 0'), `${id}: lowered exit still invokes navigation`)
+    await run('window.exits = 0; host.unmount()')
+    const reentry = await run(`host.mount(modules.find(m => m.id === ${JSON.stringify(id)})).then(r => r.status)`)
+    assert.equal(reentry, 'active', `${id}: re-entry`)
+    assert.equal(await run(`document.querySelector('[data-control-position]').dataset.controlPosition`), 'lowered', `${id}: choice persists across mounts`)
+    if (id === 'quantum-vs-classical') {
+      await page.debugger.sendCommand('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }]
+      })
+      await run('resetHeight(); new Promise(resolve => setTimeout(resolve, 400)).then(frame)')
+      const animation = await run(`(() => {
+        const toggle = document.querySelector('.module-control-height');
+        toggle.click();
+        return {
+          disabled: toggle.disabled,
+          durations: document.querySelector('[data-height-header]').getAnimations().map(a => a.effect.getTiming().duration)
+        };
+      })()`)
+      assert.equal(animation.disabled, true, 'Animated toggle prevents duplicate activation')
+      assert.ok(animation.durations.includes(300), 'Utility bar animation lasts 300 ms')
+      await run('new Promise(resolve => setTimeout(resolve, 400)).then(frame)')
+      assert.equal((await run('inspectControls()')).header.top, 3720)
+      assert.equal(await run(`document.querySelector('.module-control-height').disabled`), false)
+      await page.debugger.sendCommand('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+      })
+    }
+    await run('resetHeight(); host.unmount()')
+  }
+  log(`PASS: ${selected.length} module layouts, keyboard operation, retained state, exit and session persistence.`)
+}
+
+main().catch(error => {
+  log(error.stack)
+  process.exitCode = 1
+}).finally(async () => {
+  window?.destroy()
+  await server?.close()
+  app.exit(process.exitCode || 0)
+})

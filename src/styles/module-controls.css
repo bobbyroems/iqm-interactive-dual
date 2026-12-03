@@ -1,0 +1,321 @@
+@property --control-content-y {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
+[data-control-position] {
+  --control-content-y: 0px;
+  --control-header-y: 0px;
+  --control-band-y: 120px;
+  transition: --control-content-y 300ms ease-in-out;
+}
+
+[data-control-position='lowered'] {
+  --control-content-y: 320px;
+  --control-header-y: 3720px;
+  --control-band-y: calc(3720px - var(--band-height));
+}
+
+#kiosk-stage:has(.screen--module.is-active [data-control-position='lowered']) .kiosk-settings {
+  bottom: max(400px, var(--development-settings-bottom, 0px));
+}
+
+[data-control-position] > [data-height-header] {
+  position: absolute;
+  z-index: 50;
+  top: var(--control-header-y);
+  right: 0;
+  bottom: auto;
+  left: 0;
+  height: 120px;
+}
+
+[data-control-position] > .kiosk-module-band {
+  z-index: 50;
+  top: var(--control-band-y);
+}
+
+[data-control-position] > .module-control-height {
+  position: absolute;
+  z-index: 51;
+  top: 3660px;
+  left: 50%;
+  min-width: 580px;
+  min-height: 120px;
+  gap: 30px;
+  border: 3px solid var(--color-navy);
+  border-radius: 70px;
+  background: var(--color-panel);
+  color: var(--color-navy);
+  box-shadow: 0 6px 24px rgb(9 31 44 / 0.18);
+  font-size: 48px;
+  transform: translateX(-50%);
+  touch-action: manipulation;
+}
+
+[data-control-position='lowered'] > .module-control-height {
+  top: 48px;
+}
+
+.module-control-height__arrow {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  rotate: 90deg;
+}
+
+.module-control-height__arrow img {
+  width: 24px;
+  height: 40px;
+  filter: var(--header-action-icon-filter);
+}
+
+[data-control-position='lowered'] .module-control-height__arrow {
+  rotate: -90deg;
+}
+
+[data-control-position] > .module-control-height:focus-visible {
+  outline: 8px solid var(--color-blue);
+  outline-offset: 10px;
+}
+
+/* Move the existing content, not a second rendering: media, selections and
+   gesture targets retain their owners and coordinate systems. Individual
+   translate composes with the modules' own transform animations. */
+[data-control-position] > :is(
+  .qvc__experience,
+  .qe__experience,
+  .pqi__experience,
+  .nw__experience,
+  .majorana-module__views,
+  .nz__stack,
+  .nz__dimension,
+  .nz__dimension-label,
+  .nz__intro,
+  .nz__instruction,
+  .nz__identity,
+  .nz__comparison,
+  .nz__scroll-cue,
+  .nz__scrubber,
+  .nz__finale,
+  .som__media,
+  .som__info,
+  .som__topoconductor,
+  .som__title-group,
+  .som__timeline,
+  .som__hint,
+  .mbqc__media,
+  .mbqc__measurement-annotations,
+  .mbqc__protected-callout,
+  .mbqc__explainer,
+  .mbqc__continue,
+  .qp__stack,
+  .qp__below
+) {
+  translate: 0 var(--control-content-y);
+}
+
+.majorana-module[data-control-position] > .majorana-module__views {
+  position: absolute;
+  inset: calc(120px + var(--band-height)) 0 0;
+  margin-top: 0;
+}
+
+/* The description follows the visual and immediately precedes the scrubber. */
+.som[data-control-position] .som__info {
+  overflow: visible;
+}
+
+.som[data-control-position] > .som__media,
+.mbqc[data-control-position] > :is(
+  .mbqc__media,
+  .mbqc__measurement-annotations,
+  .mbqc__protected-callout
+) {
+  translate: 0 calc(var(--control-content-y) - 600px);
+}
+
+.som[data-control-position] .som__info-copy {
+  position: absolute;
+  top: 1740px;
+  left: 60px;
+  width: 1400px;
+  margin-top: 0;
+}
+
+.som[data-control-position] .som__title-group {
+  top: 1300px;
+}
+
+.som[data-control-position] .som__topoconductor {
+  top: 1540px;
+  width: 1250px;
+  height: 788px;
+}
+
+.som[data-control-position] .som__hint {
+  top: 2820px;
+}
+
+.pqi[data-control-position] .pqi__content p {
+  position: absolute;
+  top: 1520px;
+  width: 1400px;
+}
+
+.pqi[data-control-position] .pqi__scene-shell {
+  top: -224px;
+}
+
+.pqi[data-control-position] .pqi__controls {
+  top: 2303px;
+}
+
+.pqi[data-control-position] .pqi__guidance {
+  top: 2170px;
+}
+
+.pqi[data-control-position] .pqi__progress {
+  top: 2960px;
+}
+
+.qe[data-control-position] .qe__intro-copy p {
+  position: absolute;
+  top: 1400px;
+  left: 50%;
+  margin-top: 0;
+  transform: translateX(-50%);
+}
+
+.qe[data-control-position] .qe__tuning-description {
+  position: relative;
+  top: 1400px;
+}
+
+.qe[data-control-position] .qe__tuning-footnote {
+  top: 2700px;
+}
+
+.nw[data-control-position] .nw__prompt:not([data-kiosk-explainer-layout='split']) :is(
+  .kiosk-explainer__body,
+  .kiosk-explainer__footer
+) {
+  position: relative;
+  top: 1400px;
+}
+
+.nw[data-control-position] .nw__instruction {
+  top: 2680px;
+}
+
+.mbqc[data-control-position] .mbqc__explainer {
+  overflow: visible;
+}
+
+.mbqc[data-control-position] .mbqc__explainer .kiosk-explainer__body {
+  position: absolute;
+  top: 1550px;
+}
+
+.mbqc[data-control-position] .mbqc__continue {
+  top: 2940px;
+}
+
+.qp[data-control-position] .qp__below {
+  display: flex;
+  flex-direction: column;
+}
+
+.qp[data-control-position] .qp__copy {
+  order: -1;
+  margin: 0 auto 100px;
+}
+
+.nz[data-control-position] > .nz__instruction {
+  translate: 0 min(var(--control-content-y), 120px);
+}
+
+/* Existing split panels, artwork-anchored labels and game result copy already
+   keep reading beside the relevant interaction; do not detach those labels. */
+.qvc[data-control-position] .qvc__menu-copy p {
+  position: absolute;
+  top: 1520px;
+}
+
+.qvc[data-control-position] .qvc__menu-cards {
+  top: 960px;
+}
+
+.qvc[data-control-position] .qvc__principle {
+  translate: 0 760px;
+}
+
+.qvc[data-control-position] .qvc__sequence {
+  translate: 0 400px;
+}
+
+[data-control-motion] > :is([data-height-header], .kiosk-module-band, .module-control-height) {
+  animation-duration: 300ms;
+  animation-timing-function: ease-in-out;
+}
+
+[data-control-motion='lowered'] > [data-height-header] { animation-name: height-header-lower; }
+[data-control-motion='lowered'] > .kiosk-module-band { animation-name: height-band-lower; }
+[data-control-motion='lowered'] > .module-control-height { animation-name: height-toggle-lower; }
+[data-control-motion='raised'] > [data-height-header] { animation-name: height-header-raise; }
+[data-control-motion='raised'] > .kiosk-module-band { animation-name: height-band-raise; }
+[data-control-motion='raised'] > .module-control-height { animation-name: height-toggle-raise; }
+
+@keyframes height-header-lower {
+  0% { top: 0; }
+  49.9% { top: -325px; }
+  50% { top: 4045px; }
+  100% { top: 3720px; }
+}
+
+@keyframes height-band-lower {
+  0% { top: 120px; }
+  49.9% { top: -205px; }
+  50% { top: 3840px; }
+  100% { top: calc(3720px - var(--band-height)); }
+}
+
+@keyframes height-toggle-lower {
+  0% { top: 3660px; }
+  49.9% { top: 3840px; }
+  50% { top: -132px; }
+  100% { top: 48px; }
+}
+
+@keyframes height-header-raise {
+  0% { top: 3720px; }
+  49.9% { top: 4045px; }
+  50% { top: -325px; }
+  100% { top: 0; }
+}
+
+@keyframes height-band-raise {
+  0% { top: calc(3720px - var(--band-height)); }
+  49.9% { top: 3840px; }
+  50% { top: -205px; }
+  100% { top: 120px; }
+}
+
+@keyframes height-toggle-raise {
+  0% { top: 48px; }
+  49.9% { top: -132px; }
+  50% { top: 3840px; }
+  100% { top: 3660px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-control-position] {
+    transition-duration: 0s;
+  }
+
+  [data-control-motion] > :is([data-height-header], .kiosk-module-band, .module-control-height) {
+    animation-duration: 0s;
+  }
+}

@@ -37,6 +37,7 @@ npm run package:win     # Production Windows NSIS application installer
 npm run package:win:kiosk # Complete client ZIP with one-click install/update
 npm run package:win:pro # Windows Pro event ZIP: fullscreen + Explorer/session control
 npm run package:win:review # Portable Windows EXE (windowed 9:16 review build)
+npm run check:module-controls # Headless raised/lowered module layout checks
 ```
 
 `package:win:review` creates a single, no-install EXE in `build/review/`. It
@@ -90,6 +91,12 @@ on the kiosk PC.
 
 The renderer already provides:
 
+- reachable controls in all nine modules: **Lower controls** at the bottom moves
+  the utility header and module bar down; **Raise controls** at the top restores
+  them. Content moves with the layout, with descriptions near the interactions.
+  The choice survives module changes and restarts until idle or return to start.
+  Switching preserves progress and playback, takes 300 ms, and is instant with
+  reduced motion enabled. Both buttons support touch and keyboard focus;
 - an attract screen;
 - a menu generated from the seven built modules in the IQM brief;
 - a real lazy-loaded module host with abortable lifecycle and recoverable errors;

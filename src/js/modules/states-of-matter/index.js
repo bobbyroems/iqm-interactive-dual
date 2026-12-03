@@ -256,6 +256,7 @@ export async function mount(containerArgument, optionsArgument) {
   screen.append(matterTooltip.element)
 
   const video = screen.querySelector('.som__video')
+  const mediaElement = screen.querySelector('.som__media')
   const stateShaderCanvas = screen.querySelector('.som__state-shader')
   const steamVolumeCanvas = screen.querySelector('.som__steam-volume')
   const vfxMotionCanvas = screen.querySelector('.som__vfx-motion')
@@ -584,7 +585,7 @@ export async function mount(containerArgument, optionsArgument) {
   const onPointerMove = event => {
     if (event.pointerId !== activePointerId) return
 
-    const bounds = screen.getBoundingClientRect()
+    const bounds = mediaElement.getBoundingClientRect()
     if (pointerMode === 'steam') {
       steamVolume?.stir({
         x: event.clientX,
