@@ -117,6 +117,21 @@ async function main() {
 
   const onlyFlag = process.argv.indexOf('--only')
   const selected = onlyFlag < 0 ? modules : modules.filter(id => process.argv[onlyFlag + 1].split(',').includes(id))
+  const surfaceSelectors = {
+    'protecting-information': '.pqi__experience',
+    'build-majorana-2': '.majorana-module__views',
+    nanoscale: '.nz__stack'
+  }
+  const surfaceBox = selector => run(`(() => {
+    const surface = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    const stage = document.getElementById('kiosk-stage').getBoundingClientRect();
+    return {
+      top: (surface.top - stage.top) * 4,
+      bottom: (surface.bottom - stage.top) * 4,
+      left: (surface.left - stage.left) * 4,
+      right: (surface.right - stage.left) * 4
+    };
+  })()`)
   for (const id of selected) {
     log(`Mounting ${id}`)
     const status = await run(`host.mount(modules.find(m => m.id === ${JSON.stringify(id)})).then(r => ({ status: r.status, error: r.error?.message }))`)
@@ -126,6 +141,8 @@ async function main() {
     assert.equal(initial.position, 'raised', `${id}: session reset`)
     assert.ok(initial.toggleReachable, `${id}: lower button hit target`)
     assert.equal(initial.header.top, 0, `${id}: raised header`)
+    const surfaceSelector = surfaceSelectors[id]
+    const raisedSurface = surfaceSelector ? await surfaceBox(surfaceSelector) : null
     await run(`(() => {
       const root = document.querySelector('[data-control-position]');
       window.previousRoot = root;
@@ -153,6 +170,16 @@ async function main() {
     assert.ok(Math.abs(lowered.band.bottom - 3720) < 1, `${id}: title band above header`)
     assert.equal(lowered.toggle.top, 48, `${id}: raise button at top`)
     assert.ok(lowered.toggleReachable && lowered.sameRoot && lowered.sameMedia && lowered.sameRanges && lowered.sameState && lowered.focusRetained, `${id}: retained interaction/media state: ${JSON.stringify(lowered)}`)
+    if (surfaceSelector) {
+      const surface = await surfaceBox(surfaceSelector)
+      assert.ok(surface.top <= 0 && surface.bottom >= lowered.band.top && surface.left <= 0 && surface.right >= 2160,
+        `${id}: lowered surface must cover the stage above the utility bars: ${JSON.stringify(surface)}`)
+      if (id === 'nanoscale') {
+        assert.deepEqual(await surfaceBox('.nz__dimension'), surface, 'Nanoscale: scale annotations stay registered with the scene')
+        const splashArt = await surfaceBox('[data-nz-scene="splash-room"] [data-nz-art-layer="primary"]')
+        assert.ok(Math.abs(splashArt.top) < 1, `Nanoscale: splash artwork must reach the top edge, not just its container: ${JSON.stringify(splashArt)}`)
+      }
+    }
     const textFailures = lowered.text.filter(t => t.top < 0 || t.bottom > lowered.band.top || t.clipped)
     fs.appendFileSync(path.join(output, 'results.log'), JSON.stringify({ id, raised: initial, lowered, textFailures }) + '\n')
     log(`${id}: utility controls and retained state verified`)
@@ -170,6 +197,9 @@ async function main() {
     await page.debugger.sendCommand('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     await run('new Promise(resolve => setTimeout(resolve, 500)).then(frame)')
     assert.equal((await run('inspectControls()')).position, 'raised', `${id}: touch raising`)
+    if (surfaceSelector) {
+      assert.deepEqual(await surfaceBox(surfaceSelector), raisedSurface, `${id}: raising restores the original surface geometry`)
+    }
     await run(`document.querySelector('.module-control-height').click()`)
     await run('new Promise(resolve => setTimeout(resolve, 400)).then(frame)')
 
@@ -203,6 +233,23 @@ async function main() {
         document.querySelector('[data-majorana-action="start"]').click();
         await waitFor(() => document.querySelector('[data-majorana-root]').dataset.currentView === 'components');
       })()`)
+    }
+    if (id === 'nanoscale') {
+      await run(`(async () => {
+        const root = document.querySelector('[data-nz-root]');
+        root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+        await waitFor(() => root.dataset.stop !== '0');
+      })()`)
+      const loweredLabel = await surfaceBox('.nz__dimension-label')
+      const loweredScene = await surfaceBox('.nz__stack')
+      await run(`document.querySelector('.module-control-height').click(); new Promise(resolve => setTimeout(resolve, 400)).then(frame)`)
+      const sceneOffset = (await surfaceBox('.nz__stack')).top - loweredScene.top
+      assert.deepEqual(await surfaceBox('.nz__dimension-label'), {
+        ...loweredLabel,
+        top: loweredLabel.top + sceneOffset,
+        bottom: loweredLabel.bottom + sceneOffset
+      }, 'Nanoscale: measurement label moves with the scene when raising controls')
+      await run(`document.querySelector('.module-control-height').click(); new Promise(resolve => setTimeout(resolve, 400)).then(frame)`)
     }
     if (id === 'measurement-based' || id === 'quantum-platform') {
       const selector = id === 'measurement-based' ? '[data-mbqc-next]' : '[data-qp-advance]'

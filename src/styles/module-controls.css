@@ -4,6 +4,12 @@
   initial-value: 0px;
 }
 
+@property --control-scene-y {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
 [data-control-position] {
   --control-content-y: 0px;
   --control-header-y: 0px;
@@ -15,6 +21,28 @@
   --control-content-y: 320px;
   --control-header-y: 3720px;
   --control-band-y: calc(3720px - var(--band-height));
+}
+
+/* Background-bearing views must still meet the top edge when chrome moves down. */
+.pqi[data-control-position='lowered'] {
+  --control-content-y: -120px;
+}
+
+.majorana-module[data-control-position='lowered'] {
+  --control-content-y: calc(-120px - var(--band-height));
+}
+
+.nz[data-control-position] {
+  transition-property: --control-content-y, --control-scene-y;
+}
+
+/* The camera's splash retains a 120px navbar inset in its authored coordinates. */
+.nz[data-control-position='lowered'] {
+  --control-scene-y: -120px;
+}
+
+.nz[data-control-position] > :is(.nz__stack, .nz__dimension, .nz__dimension-label) {
+  translate: 0 var(--control-scene-y);
 }
 
 #kiosk-stage:has(.screen--module.is-active [data-control-position='lowered']) .kiosk-settings {
@@ -90,9 +118,6 @@
   .pqi__experience,
   .nw__experience,
   .majorana-module__views,
-  .nz__stack,
-  .nz__dimension,
-  .nz__dimension-label,
   .nz__intro,
   .nz__instruction,
   .nz__identity,

@@ -94,6 +94,9 @@ The renderer already provides:
 - reachable controls in all nine modules: **Lower controls** at the bottom moves
   the utility header and module bar down; **Raise controls** at the top restores
   them. Content moves with the layout, with descriptions near the interactions.
+  Lowered layouts keep backgrounds continuous in Protecting Information and
+  Majorana 2; Nanoscale removes the scene's old top-navbar inset and keeps its
+  scale annotations aligned with the artwork.
   The choice survives module changes and restarts until idle or return to start.
   Switching preserves progress and playback, takes 300 ms, and is instant with
   reduced motion enabled. Both buttons support touch and keyboard focus;
