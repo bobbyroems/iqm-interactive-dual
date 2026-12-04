@@ -99,7 +99,11 @@ The renderer already provides:
   scale annotations aligned with the artwork.
   The choice survives module changes and restarts until idle or return to start.
   Switching preserves progress and playback, takes 300 ms, and is instant with
-  reduced motion enabled. Both buttons support touch and keyboard focus;
+  reduced motion enabled. Both buttons support touch and keyboard focus.
+  Quantum vs Classical submodule handoffs slide the module bar and numbered
+  navigation out toward the nearest edge, then back in: up when raised, down
+  when lowered. Its Interference playfield fills the screen in both positions
+  while the instructional cards follow the control height;
 - an attract screen;
 - a menu generated from the seven built modules in the IQM brief;
 - a real lazy-loaded module host with abortable lifecycle and recoverable errors;

@@ -227,7 +227,11 @@
   transform: translateY(calc(-100% - var(--band-top)));
 }
 
-/* The band travels upward behind the persistent header, not across its face. */
+.qvc[data-control-position='lowered'] .kiosk-module-band.qvc-module-band--withdrawn {
+  transform: translateY(calc(100% + var(--band-top)));
+}
+
+/* The band travels toward the nearest edge behind the persistent header. */
 .qvc.is-transitioning .qvc__header {
   z-index: 50;
 }

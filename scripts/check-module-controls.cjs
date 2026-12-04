@@ -214,6 +214,61 @@ async function main() {
         return back.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
       })()`)
       assert.ok(backReachable, 'QVC: lowered Back must be reachable inside a game')
+      await page.debugger.sendCommand('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }]
+      })
+      for (const position of ['lowered', 'raised']) {
+        if (position === 'raised') {
+          await run(`document.querySelector('.module-control-height').click(); new Promise(resolve => setTimeout(resolve, 400)).then(frame)`)
+        }
+        const motion = await run(`(() => {
+          const root = document.querySelector('[data-qvc-root]');
+          const band = root.querySelector('.kiosk-module-band');
+          const nav = band.querySelector('.kiosk-submodule-nav');
+          if (!nav) throw new Error('QVC game must expose its numbered band navigation');
+          const snapshot = () => ({
+            band: band.getBoundingClientRect().top * 4,
+            nav: nav.getBoundingClientRect().top * 4,
+            header: root.querySelector('[data-height-header]').getBoundingClientRect().top * 4
+          });
+          const sample = () => {
+            const animation = band.getAnimations().find(a => a.transitionProperty === 'transform');
+            if (!animation) throw new Error('QVC band transform transition did not start');
+            animation.pause();
+            animation.currentTime = 90;
+            const halfway = snapshot();
+            animation.finish();
+            return { halfway, end: snapshot(), duration: animation.effect.getTiming().duration };
+          };
+          const start = snapshot();
+          band.classList.add('qvc-module-band--withdrawn');
+          const out = sample();
+          band.classList.remove('qvc-module-band--withdrawn');
+          const back = sample();
+          return {
+            start, out, back,
+            distance: band.getBoundingClientRect().height * 4 + parseFloat(getComputedStyle(band).getPropertyValue('--band-top'))
+          };
+        })()`)
+        const sign = position === 'lowered' ? 1 : -1
+        const displacement = motion.out.end.band - motion.start.band
+        assert.ok(Math.abs(displacement - sign * motion.distance) < 1, `QVC ${position}: band exits toward the nearest edge`)
+        for (const phase of [motion.out, motion.back]) {
+          assert.equal(phase.duration, 180, `QVC ${position}: preserves slide timing`)
+          assert.ok(sign * (phase.halfway.band - motion.start.band) > 0 &&
+            sign * (phase.halfway.band - motion.out.end.band) < 0, `QVC ${position}: slides through the mirrored midpoint`)
+          for (const sample of [phase.halfway, phase.end]) {
+            assert.ok(Math.abs((sample.nav - motion.start.nav) - (sample.band - motion.start.band)) < 1, `QVC ${position}: numbered navigation travels with the band`)
+            assert.equal(sample.header, motion.start.header, `QVC ${position}: utility header remains fixed`)
+          }
+        }
+        assert.ok(Math.abs(motion.back.end.band - motion.start.band) < 1, `QVC ${position}: band returns to its original position`)
+      }
+      await page.debugger.sendCommand('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+      })
+      await run(`document.querySelector('.module-control-height').click(); frame()`)
+      log('QVC: raised and lowered band/navigation slide directions verified')
       await run(`(async () => {
         document.querySelector('[data-qvc-action="back"]').click();
         await waitFor(() => document.querySelector('[data-qvc-root]').dataset.view === 'menu');
@@ -273,6 +328,9 @@ async function main() {
     await run(`document.querySelector('[data-control-position] [data-height-header] button:last-child').click()`)
     assert.ok(await run('exits > 0'), `${id}: lowered exit still invokes navigation`)
     await run('window.exits = 0; host.unmount()')
+    if (id === 'quantum-vs-classical') {
+      await run('window.kiosk = { isDevelopment: true }')
+    }
     const reentry = await run(`host.mount(modules.find(m => m.id === ${JSON.stringify(id)})).then(r => r.status)`)
     assert.equal(reentry, 'active', `${id}: re-entry`)
     assert.equal(await run(`document.querySelector('[data-control-position]').dataset.controlPosition`), 'lowered', `${id}: choice persists across mounts`)
@@ -297,6 +355,42 @@ async function main() {
       await page.debugger.sendCommand('Emulation.setEmulatedMedia', {
         features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
       })
+      await run(`(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' }));
+        await waitFor(() => document.querySelector('.qvc-interference__canvas.is-ready') &&
+          !document.querySelector('[data-qvc-root]').classList.contains('is-transitioning'));
+      })()`)
+      for (const position of ['lowered', 'raised', 'lowered']) {
+        const layout = await run(`(async () => {
+          const root = document.querySelector('[data-qvc-root]');
+          if (root.dataset.controlPosition !== ${JSON.stringify(position)}) {
+            root.querySelector('.module-control-height').click();
+          }
+          await new Promise(resolve => setTimeout(resolve, 400));
+          await frame();
+          const canvas = root.querySelector('.qvc-interference__canvas');
+          const rect = canvas.getBoundingClientRect();
+          const stage = document.getElementById('kiosk-stage').getBoundingClientRect();
+          const guidance = root.querySelector('.qvc-interference__guidance').getBoundingClientRect();
+          return {
+            top: (rect.top - stage.top) * 4,
+            bottom: (rect.bottom - stage.top) * 4,
+            left: (rect.left - stage.left) * 4,
+            right: (rect.right - stage.left) * 4,
+            guidanceTop: (guidance.top - stage.top) * 4,
+            aspectError: Math.abs(canvas.width / canvas.height - rect.width / rect.height),
+            reachable: document.elementFromPoint(rect.left + rect.width * 0.9, rect.top + rect.height * 0.6) === canvas
+          };
+        })()`)
+        assert.ok(layout.top <= 0 && layout.bottom >= 3840 && layout.left <= 0 && layout.right >= 2160,
+          `Interference ${position}: canvas must cover the stage without an exposed background: ${JSON.stringify(layout)}`)
+        assert.equal(layout.guidanceTop, position === 'lowered' ? 720 : 400,
+          `Interference ${position}: instructions retain their existing placement`)
+        assert.ok(layout.aspectError < 0.01, `Interference ${position}: rendering resizes without stretching`)
+        assert.ok(layout.reachable, `Interference ${position}: canvas remains reachable`)
+        fs.writeFileSync(path.join(output, `interference-${position}.png`), (await page.capturePage()).toPNG())
+      }
+      log('Interference: full-bleed canvas, retained instruction positions and input reachability verified')
     }
     await run('resetHeight(); host.unmount()')
   }

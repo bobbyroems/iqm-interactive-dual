@@ -142,6 +142,16 @@
   translate: 0 var(--control-content-y);
 }
 
+/* Interference's water fills the stage; only its reading cards move down. */
+.qvc[data-control-position][data-view='game']:has(.qvc-interference) > .qvc__experience {
+  top: 0;
+  translate: none;
+}
+
+.qvc[data-control-position] .qvc-interference__guidance {
+  translate: 0 calc(120px + var(--control-content-y));
+}
+
 .majorana-module[data-control-position] > .majorana-module__views {
   position: absolute;
   inset: calc(120px + var(--band-height)) 0 0;
