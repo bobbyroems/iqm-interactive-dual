@@ -87,16 +87,12 @@
   padding: 28px 60px;
   border: 0;
   border-radius: 16px;
-  background: #004256;
+  background-image: var(--band-gradient);
   color: #fff;
   font-family: var(--font-display);
   font-size: 50px;
   font-weight: 400;
   letter-spacing: -0.5px;
-}
-
-.module-sidebar__utility--home {
-  background: #ff5c39;
 }
 
 .module-sidebar__utility-icon {

@@ -55,6 +55,12 @@ async function main() {
     await run(`document.querySelector('#module-sidebar-launcher').click()`)
     await sleep(300)
     assert.equal(await run('__kioskApp.moduleSidebar.isOpen()'), true)
+    assert.equal(await run(`(() => {
+      const band = document.querySelector('#module-host .kiosk-module-band');
+      const gradient = getComputedStyle(band).backgroundImage;
+      return gradient !== 'none' && [...document.querySelectorAll('.module-sidebar__utility')]
+        .every(button => getComputedStyle(button).backgroundImage === gradient);
+    })()`), true, 'both utility backgrounds match the active module band')
   }
   await open()
   const geometry = await run(`(async () => {
