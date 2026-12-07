@@ -59,7 +59,6 @@ async function main() {
   await open()
   const geometry = await run(`(async () => {
     for (const image of document.querySelectorAll('#module-sidebar img')) {
-      if (image.classList.contains('module-sidebar__art')) image.scrollIntoView({ block: 'center' });
       try { await image.decode(); }
       catch (error) { throw new Error('Sidebar artwork failed to decode: ' + image.src + ': ' + error.message); }
     }
@@ -73,6 +72,8 @@ async function main() {
     return {
       panel: box('#module-sidebar-panel'),
       tile: box('[data-sidebar-module]'),
+      tiles: [...document.querySelectorAll('[data-sidebar-module]')].map(tile => box('[data-sidebar-module="' + tile.dataset.sidebarModule + '"]')),
+      grid: box('#module-sidebar-grid'),
       restart: box('[data-sidebar-action="restart"]'),
       home: box('[data-sidebar-action="home"]'),
       count: document.querySelectorAll('[data-sidebar-module]').length,
@@ -81,24 +82,36 @@ async function main() {
       focus: document.activeElement === document.querySelector('#module-sidebar-panel button'),
       inert: document.querySelector('#module-host').inert && document.querySelector('#kiosk-settings').inert,
       coversSettings: !!document.elementFromPoint(innerWidth * 0.9, innerHeight * 0.96).closest('#module-sidebar'),
-      scrollable: document.querySelector('#module-sidebar-grid').scrollHeight > document.querySelector('#module-sidebar-grid').clientHeight,
+      scrollable: [...document.querySelectorAll('#module-sidebar-panel, #module-sidebar-grid')].some(element =>
+        element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth),
       assets: [...document.querySelectorAll('#module-sidebar img')].every(image => image.naturalWidth > 0 && !image.src.includes('figma.com')),
       artwork: [...document.querySelectorAll('.module-sidebar__art')].map(image => ({
         id: image.parentElement.dataset.sidebarModule, width: image.getBoundingClientRect().width / scale,
-        height: image.getBoundingClientRect().height / scale
+        height: image.getBoundingClientRect().height / scale,
+        aboveTitle: image.getBoundingClientRect().bottom <= image.parentElement.querySelector('.module-sidebar__title').getBoundingClientRect().top
       }))
     };
   })()`)
   assert.equal(geometry.count, 9)
   assert.equal(geometry.current, 'quantum-vs-classical')
   assert.equal(geometry.next, 'states-of-matter')
-  assert.ok(geometry.focus && geometry.inert && geometry.scrollable && geometry.assets && geometry.coversSettings)
+  assert.ok(geometry.focus && geometry.inert && geometry.assets && geometry.coversSettings)
+  assert.equal(geometry.scrollable, false, 'all tiles fit without horizontal or vertical scrolling')
+  assert.equal(new Set(geometry.tiles.map(tile => Math.round(tile.x))).size, 3, 'three tile columns')
+  assert.equal(new Set(geometry.tiles.map(tile => Math.round(tile.y))).size, 3, 'three tile rows')
+  assert.ok(geometry.tiles.every(tile =>
+    tile.x >= geometry.grid.x - 1 && tile.y >= geometry.grid.y - 1 &&
+    tile.x + tile.width <= geometry.grid.x + geometry.grid.width + 1 &&
+    tile.y + tile.height <= geometry.grid.y + geometry.grid.height + 1 &&
+    tile.y + tile.height <= geometry.panel.y + geometry.panel.height
+  ), 'every tile is fully visible inside the grid and panel')
   assert.ok(Math.abs(geometry.panel.x - 540) < 1)
   assert.ok(Math.abs(geometry.panel.width - 1620) < 1)
   assert.ok(Math.abs(geometry.tile.height - 720) < 1)
   assert.ok(Math.abs(geometry.restart.y - 301) < 1)
   assert.ok(Math.abs(geometry.home.y - 481) < 1)
-  assert.ok(geometry.artwork.every(image => Math.abs(image.width - 500) < 1 && image.height > 300))
+  assert.ok(geometry.artwork.every(image => Math.abs(image.width - 360) < 1 && image.height > 250))
+  assert.ok(geometry.artwork.every(image => image.aboveTitle), 'artwork stays above tile labels')
   if (process.env.IQM_SIDEBAR_SCREENSHOT) {
     const fs = require('node:fs/promises')
     await sleep(200)
@@ -147,7 +160,7 @@ async function main() {
 
   await open()
   assert.equal(await run(`document.querySelectorAll('.module-sidebar__badge:not([hidden])').length`), 0, 'last module has no next')
-  // Exercise native touch scrolling, including touches beginning on a tile.
+  // Swiping over a tile must not move the now fully visible grid.
   await run(`document.querySelector('#module-sidebar-grid').scrollTop = 0`)
   page.debugger.attach('1.3')
   await page.debugger.sendCommand('Input.dispatchTouchEvent', {
@@ -161,7 +174,7 @@ async function main() {
   }
   await page.debugger.sendCommand('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await sleep(200)
-  assert.ok(await run(`document.querySelector('#module-sidebar-grid').scrollTop > 100`), 'touch swipe scrolls module tiles')
+  assert.equal(await run(`document.querySelector('#module-sidebar-grid').scrollTop`), 0, 'touch swipe does not scroll module tiles')
   page.debugger.detach()
   await run(`document.querySelector('[data-sidebar-action="home"]').click()`)
   assert.equal(await run('__kioskApp.router.currentScreen'), 'attract')
@@ -177,7 +190,7 @@ async function main() {
   assert.equal(await run('__kioskApp.router.currentScreen'), 'menu', 'idle navigation closes drawer')
   assert.equal(await run('__kioskApp.moduleSidebar.isOpen()'), false)
   assert.deepEqual(await run('sidebarErrors'), [])
-  console.log('Module sidebar passed: visibility, artwork, geometry, focus, dismissal, restart, all nine modules, touch scroll, Welcome and idle return.')
+  console.log('Module sidebar passed: visibility, artwork, three-column no-scroll layout, focus, dismissal, restart, all nine modules, touch swipe, Welcome and idle return.')
 }
 
 main().catch(error => {

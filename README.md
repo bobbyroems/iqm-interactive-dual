@@ -33,7 +33,7 @@ npm run dev             # Vite + resizable Electron development window
 npm run build           # Syntax checks and renderer build
 npm run preview         # Built renderer in a safe window
 npm run preview:kiosk   # Local fullscreen preview; Ctrl+Shift+Q exits
-npm run check:module-sidebar # Electron quick-select navigation, layout and touch checks
+npm run check:module-sidebar # Electron quick-select navigation, 3-column no-scroll layout and touch checks
 npm run package:win     # Production Windows NSIS application installer
 npm run package:win:kiosk # Complete client ZIP with one-click install/update
 npm run package:win:pro # Windows Pro event ZIP: fullscreen + Explorer/session control

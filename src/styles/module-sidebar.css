@@ -119,12 +119,8 @@
 .module-sidebar__grid {
   display: grid;
   min-height: 0;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  touch-action: pan-y;
 }
 
 .module-sidebar__tile {
@@ -136,7 +132,6 @@
   border-radius: 5px;
   background: #f0f1f2;
   color: var(--color-navy);
-  touch-action: pan-y;
 }
 
 .module-sidebar__tile[aria-current="true"] {
@@ -160,8 +155,11 @@
 
 .module-sidebar__art {
   position: absolute;
-  top: calc(50% - 87px);
+  top: calc(50% - 60px);
   left: 50%;
+  width: 360px;
+  height: auto;
+  max-height: 390px;
   max-width: none;
   object-fit: contain;
   transform: translate(-50%, -50%);
@@ -173,9 +171,9 @@
   right: 0;
   bottom: 0;
   left: 0;
-  padding: 60px 40px;
+  padding: 40px 20px;
   font-family: var(--font-display);
-  font-size: 48px;
+  font-size: 40px;
   font-weight: 600;
   letter-spacing: -0.96px;
   line-height: normal;
