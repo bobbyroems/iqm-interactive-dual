@@ -143,6 +143,69 @@ async function main() {
     assert.equal(initial.header.top, 0, `${id}: raised header`)
     const surfaceSelector = surfaceSelectors[id]
     const raisedSurface = surfaceSelector ? await surfaceBox(surfaceSelector) : null
+    if (id === 'states-of-matter') {
+      await page.debugger.sendCommand('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }]
+      })
+      const frostMotion = await run(`(async () => {
+        const canvas = document.querySelector('.som__state-shader');
+        const gl = canvas.getContext('webgl2');
+        if (!gl) throw new Error('Frost coverage check requires the production WebGL canvas');
+        let drawn = false;
+        const originalDraws = new Map();
+        for (const name of ['drawArrays', 'drawElements']) {
+          originalDraws.set(name, gl[name]);
+          gl[name] = function (...args) {
+            originalDraws.get(name).apply(this, args);
+            drawn = true;
+          };
+        }
+        for (const name of ['width', 'height']) {
+          const descriptor = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, name);
+          Object.defineProperty(canvas, name, {
+            configurable: true,
+            get() { return descriptor.get.call(this); },
+            set(value) {
+              descriptor.set.call(this, value);
+              drawn = false;
+            }
+          });
+        }
+        const samples = [];
+        let lastHeight = canvas.clientHeight;
+        const observer = new ResizeObserver(() => {
+          if (canvas.clientHeight === lastHeight) return;
+          lastHeight = canvas.clientHeight;
+          samples.push({ height: lastHeight, drawn });
+        });
+        observer.observe(canvas);
+        try {
+          await waitFor(() => drawn);
+          for (let toggle = 0; toggle < 2; toggle++) {
+            document.querySelector('.module-control-height').click();
+            await new Promise(resolve => setTimeout(resolve, 450));
+            await frame();
+          }
+        } finally {
+          observer.disconnect();
+          for (const [name, original] of originalDraws) gl[name] = original;
+          delete canvas.width;
+          delete canvas.height;
+        }
+        return samples;
+      })()`)
+      assert.ok(frostMotion.length >= 4, 'States of Matter: samples both animated media resizes')
+      assert.ok(frostMotion.every(sample => sample.drawn),
+        `States of Matter: frost remains drawn after every animated resize: ${JSON.stringify(frostMotion)}`)
+      await page.debugger.sendCommand('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+      })
+      for (const selector of ['.som__media', '.som__state-shader']) {
+        const surface = await surfaceBox(selector)
+        assert.equal(surface.top, -600, `States of Matter: raised ${selector} retains its top offset`)
+        assert.equal(surface.bottom, 3840, `States of Matter: raised ${selector} reaches the bottom edge`)
+      }
+    }
     await run(`(() => {
       const root = document.querySelector('[data-control-position]');
       window.previousRoot = root;
@@ -170,6 +233,13 @@ async function main() {
     assert.ok(Math.abs(lowered.band.bottom - 3720) < 1, `${id}: title band above header`)
     assert.equal(lowered.toggle.top, 48, `${id}: raise button at top`)
     assert.ok(lowered.toggleReachable && lowered.sameRoot && lowered.sameMedia && lowered.sameRanges && lowered.sameState && lowered.focusRetained, `${id}: retained interaction/media state: ${JSON.stringify(lowered)}`)
+    if (id === 'states-of-matter') {
+      for (const selector of ['.som__media', '.som__state-shader']) {
+        const surface = await surfaceBox(selector)
+        assert.equal(surface.top, -280, `States of Matter: lowered ${selector} retains its top offset`)
+        assert.equal(surface.bottom, 3560, `States of Matter: lowered ${selector} retains its bottom edge`)
+      }
+    }
     if (surfaceSelector) {
       const surface = await surfaceBox(surfaceSelector)
       assert.ok(surface.top <= 0 && surface.bottom >= lowered.band.top && surface.left <= 0 && surface.right >= 2160,
@@ -197,6 +267,9 @@ async function main() {
     await page.debugger.sendCommand('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     await run('new Promise(resolve => setTimeout(resolve, 500)).then(frame)')
     assert.equal((await run('inspectControls()')).position, 'raised', `${id}: touch raising`)
+    if (id === 'states-of-matter') {
+      assert.equal((await surfaceBox('.som__state-shader')).bottom, 3840, 'States of Matter: raising restores frost coverage to the bottom edge')
+    }
     if (surfaceSelector) {
       assert.deepEqual(await surfaceBox(surfaceSelector), raisedSurface, `${id}: raising restores the original surface geometry`)
     }

@@ -163,6 +163,15 @@
   overflow: visible;
 }
 
+.som[data-control-position] > .som__media {
+  transition: height 300ms ease-in-out;
+}
+
+/* Fill the 600px exposed by the raised media offset without moving its top edge. */
+.som[data-control-position='raised'] > .som__media {
+  height: calc(100% + 600px);
+}
+
 .som[data-control-position] > .som__media,
 .mbqc[data-control-position] > :is(
   .mbqc__media,
@@ -346,6 +355,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .som[data-control-position] > .som__media {
+    transition-duration: 0s;
+  }
+
   [data-control-position] {
     transition-duration: 0s;
   }

@@ -817,6 +817,8 @@ export async function mountStateShader(canvas, { element, video } = {}) {
     uniforms.uResolution.value.set(renderer.domElement.width, renderer.domElement.height)
     canvas.style.width = '100%'
     canvas.style.height = '100%'
+    /* Resizing clears the buffer; repaint before compositing, not on the 30fps tick. */
+    if (sceneReady) renderer.render(scene, camera)
   }
 
   const render = now => {

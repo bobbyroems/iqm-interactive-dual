@@ -97,6 +97,9 @@ The renderer already provides:
   Lowered layouts keep backgrounds continuous in Protecting Information and
   Majorana 2; Nanoscale removes the scene's old top-navbar inset and keeps its
   scale annotations aligned with the artwork.
+  States of Matter extends its raised media and frost frame to the bottom edge
+  without changing the lowered layout, repainting the frost during height
+  transitions so it stays visible.
   The choice survives module changes and restarts until idle or return to start.
   Switching preserves progress and playback, takes 300 ms, and is instant with
   reduced motion enabled. Both buttons support touch and keyboard focus.
