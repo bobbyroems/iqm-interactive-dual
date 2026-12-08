@@ -427,15 +427,6 @@
   transform: translateX(-50%);
 }
 
-/* Endpoint marks sit on the rail ends; transition marks follow knob centres. */
-.som__tick:first-child {
-  left: -60px;
-}
-
-.som__tick:last-child {
-  left: calc(100% + 60px);
-}
-
 .som--dragging .som__knob {
   scale: 1.08;
 }

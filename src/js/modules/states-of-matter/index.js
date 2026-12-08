@@ -7,15 +7,14 @@ import {
   waitForVideoReady
 } from './media.js'
 import {
-  LAST_FRAME,
-  MATTER_PHASES,
   TIMELINE_LAST_FRAME,
+  TIMELINE_STOPS,
   clampFrame,
-  clampProgress,
   frameForKeyboardKey,
   frameToProgress,
   phaseForFrame,
   progressToFrame,
+  snapTimelineFrame,
   visualStateForFrame
 } from './timeline.js'
 import {
@@ -42,21 +41,6 @@ const EXIT_ASSET = 'assets/ui/exit-x.svg'
 /* Blur applied to the footage at full fog. */
 const FOG_BLUR_PX = 16
 
-/*
- * How fast the scrubber is allowed to travel, in progress per second, however
- * fast the finger moves.
- *
- * Dragging mapped the pointer straight onto progress, so a flick across the
- * stage crossed the whole journey in a couple of hundred milliseconds: the ice
- * became steam with nothing legible in between, which is the one thing this
- * module exists to show. The pointer now sets a target and the scrubber travels
- * toward it under this cap, so melting and boiling both have time to read.
- */
-const SCRUB_PROGRESS_PER_SECOND = 0.3
-/* A single fast gesture should not skip the whole lesson even after release.
-   Roughly one authored phase per grab keeps the intermediate states legible. */
-const MAX_SCRUB_PROGRESS_PER_GESTURE = 0.3
-
 const TIMELINE_WIDTH_PX = 1500
 const KNOB_WIDTH_PX = 120
 const KNOB_RADIUS_PX = 60
@@ -82,13 +66,9 @@ const INFO_COPY_HEIGHT_PX = 60 + 128 + 80 + COPY_LINE_HEIGHT_PX + 60
 const CLASSIC_INFO = 'We all know these everyday states of matter — solid, liquid, gas. Change the conditions, and matter changes with it.'
 const TOPOCONDUCTOR_INFO = 'Microsoft created a brand-new one for quantum computing: the topoconductor. Quantum information is hidden inside the material itself — protected by physics.'
 
-/* Mark both endpoints and each state transition using the scrubber's mapping. */
+/* Ticks and snapping share the same authored stops and knob-centre mapping. */
 function mountTimelineTicks(element) {
-  const stops = [
-    ...MATTER_PHASES.map(phase => ({ id: phase.id, frame: phase.startFrame })),
-    { id: 'end', frame: TIMELINE_LAST_FRAME }
-  ]
-  stops.forEach(stop => {
+  TIMELINE_STOPS.forEach(stop => {
     const tick = document.createElement('span')
     tick.className = 'som__tick'
     tick.dataset.somTick = stop.id
@@ -122,14 +102,6 @@ export async function mount(containerArgument, optionsArgument) {
   let dragWidth = 1
   let pendingDragFrame = null
   let dragAnimationFrame = null
-  /* Where the finger says the scrubber should be, and where it has actually
-     been allowed to reach. See SCRUB_PROGRESS_PER_SECOND. */
-  let scrubTargetProgress = 0
-  let scrubProgress = 0
-  let scrubTicker = null
-  let scrubTickedAt = 0
-  let rangePointerActive = false
-  let rangeStartProgress = 0
   let requestedFrame = 0
   let frameRequested = false
   let announcedPhase = null
@@ -427,15 +399,13 @@ export async function mount(containerArgument, optionsArgument) {
     frameRequested = true
     const phase = phaseForFrame(requestedFrame)
     const progress = frameToProgress(requestedFrame)
-    /* Virtual 0 begins 20% across the visual rail. The media/timeline frame remains
-       a true zero; only the rendered control is inset. */
     const knobX = KNOB_MIN_X_PX + (progress * KNOB_VISUAL_TRAVEL_PX)
 
     screen.style.setProperty('--som-progress', String(progress))
     screen.style.setProperty('--som-knob-x', `${knobX}px`)
     screen.style.setProperty('--som-progress-width', `${knobX + KNOB_RADIUS_PX}px`)
     range.value = String(requestedFrame)
-    range.setAttribute('aria-valuetext', `${phase.label}, frame ${requestedFrame + 1} of ${LAST_FRAME + 1}`)
+    range.setAttribute('aria-valuetext', `${phase.label}, ${Math.round(progress * 100)}%`)
     if (phase.id !== announcedPhase) {
       announcedPhase = phase.id
       status.textContent = `${phase.label}.`
@@ -448,45 +418,26 @@ export async function mount(containerArgument, optionsArgument) {
     seekQueue.request(requestedFrame)
   }
 
-  const clampGestureTarget = (targetProgress, gestureStartProgress) => clampProgress(
-    Math.min(
-      gestureStartProgress + MAX_SCRUB_PROGRESS_PER_GESTURE,
-      Math.max(gestureStartProgress - MAX_SCRUB_PROGRESS_PER_GESTURE, targetProgress)
-    )
-  )
-
   const onRangeInput = event => {
     noteActivity()
-    if (!rangePointerActive) {
-      requestFrame(event.currentTarget.valueAsNumber)
-      return
-    }
-
-    const targetProgress = frameToProgress(event.currentTarget.valueAsNumber)
-    scrubTargetProgress = clampGestureTarget(targetProgress, rangeStartProgress)
-    /* The native range is visually hidden. Keep its internal value aligned with
-       the throttled thumb instead of leaving it at the finger's uncapped jump. */
-    event.currentTarget.value = String(requestedFrame)
-    startScrubTicker()
+    scheduleDragFrame(snapTimelineFrame(event.currentTarget.valueAsNumber))
   }
 
   const onRangeInteractionStart = event => {
     if (event.button !== undefined && event.button !== 0) return
-    rangePointerActive = true
-    rangeStartProgress = frameToProgress(requestedFrame)
-    scrubProgress = rangeStartProgress
-    scrubTargetProgress = rangeStartProgress
-    scrubTickedAt = 0
-    stopScrubTicker()
+    commitPendingDragFrame()
     vfxMotion.setInteractionActive(true)
+    screen.classList.add('som--dragging')
   }
 
   const onRangeInteractionEnd = () => {
-    rangePointerActive = false
+    commitPendingDragFrame()
     vfxMotion.setInteractionActive(false)
+    screen.classList.remove('som--dragging')
   }
 
   const onRangeKeyDown = event => {
+    commitPendingDragFrame()
     const nextFrame = frameForKeyboardKey(event.key, requestedFrame)
     if (nextFrame === null) return
     event.preventDefault()
@@ -516,40 +467,6 @@ export async function mount(containerArgument, optionsArgument) {
     flushDragFrame()
   }
 
-  const stopScrubTicker = () => {
-    if (scrubTicker === null) return
-    window.cancelAnimationFrame(scrubTicker)
-    scrubTicker = null
-  }
-
-  /* Walks the scrubber toward wherever the finger has asked for, never faster
-     than SCRUB_PROGRESS_PER_SECOND. It keeps running after release so a flick
-     still arrives where it was thrown, rather than stopping wherever the finger
-     happened to leave the glass. */
-  const advanceScrub = timestamp => {
-    scrubTicker = null
-    if (disposed) return
-
-    const elapsed = scrubTickedAt ? (timestamp - scrubTickedAt) / 1000 : 0
-    scrubTickedAt = timestamp
-
-    const remaining = scrubTargetProgress - scrubProgress
-    /* A frame is one step; below it there is nothing left to travel. */
-    const step = SCRUB_PROGRESS_PER_SECOND * Math.min(elapsed, 0.1)
-    if (Math.abs(remaining) <= step) scrubProgress = scrubTargetProgress
-    else scrubProgress += Math.sign(remaining) * step
-
-    scheduleDragFrame(progressToFrame(scrubProgress))
-
-    if (scrubProgress !== scrubTargetProgress) startScrubTicker()
-    else scrubTickedAt = 0
-  }
-
-  function startScrubTicker() {
-    if (scrubTicker !== null || disposed) return
-    scrubTicker = window.requestAnimationFrame(advanceScrub)
-  }
-
   const onPointerDown = event => {
     if (!mediaReady || (event.button !== undefined && event.button !== 0)) return
     if (event.target.closest('button, input')) return
@@ -559,13 +476,8 @@ export async function mount(containerArgument, optionsArgument) {
       ? 'steam'
       : 'scrub'
     startX = event.clientX
+    commitPendingDragFrame()
     startProgress = frameToProgress(requestedFrame)
-    /* A new grab starts from where the scrubber actually is, so interrupting a
-       flick mid-travel takes over from that point rather than snapping. */
-    scrubProgress = startProgress
-    scrubTargetProgress = startProgress
-    scrubTickedAt = 0
-    stopScrubTicker()
     dragWidth = screen.getBoundingClientRect().width || 1
     previousPointerX = event.clientX
     previousPointerY = event.clientY
@@ -603,14 +515,10 @@ export async function mount(containerArgument, optionsArgument) {
       return
     }
 
-    /* The pointer sets the destination; the ticker decides how fast the
-       scrubber is allowed to get there. */
-    scrubTargetProgress = clampGestureTarget(
-      startProgress + ((event.clientX - startX) / dragWidth),
-      startProgress
-    )
+    scheduleDragFrame(snapTimelineFrame(progressToFrame(
+      startProgress + ((event.clientX - startX) / dragWidth)
+    )))
     noteActivity()
-    startScrubTicker()
     event.preventDefault()
   }
 
@@ -651,11 +559,9 @@ export async function mount(containerArgument, optionsArgument) {
          Left standing, the offer outlived the run that earned it and sat over a
          module the visitor had just started again. */
       upNextBanner?.withdraw()
-      stopScrubTicker()
-      scrubProgress = 0
-      scrubTargetProgress = 0
-      scrubTickedAt = 0
-      rangePointerActive = false
+      pendingDragFrame = null
+      if (dragAnimationFrame !== null) window.cancelAnimationFrame(dragAnimationFrame)
+      dragAnimationFrame = null
       frameRequested = false
       requestFrame(0)
       screen.classList.remove('som--engaged')
@@ -675,6 +581,7 @@ export async function mount(containerArgument, optionsArgument) {
   range.addEventListener('pointerdown', onRangeInteractionStart, { signal: listeners.signal })
   range.addEventListener('pointerup', onRangeInteractionEnd, { signal: listeners.signal })
   range.addEventListener('pointercancel', onRangeInteractionEnd, { signal: listeners.signal })
+  range.addEventListener('lostpointercapture', onRangeInteractionEnd, { signal: listeners.signal })
   range.addEventListener('blur', onRangeInteractionEnd, { signal: listeners.signal })
   screen.addEventListener('pointerdown', onPointerDown, { signal: listeners.signal })
   screen.addEventListener('pointermove', onPointerMove, { signal: listeners.signal })
@@ -703,7 +610,6 @@ export async function mount(containerArgument, optionsArgument) {
     pendingDragFrame = null
     if (dragAnimationFrame !== null) window.cancelAnimationFrame(dragAnimationFrame)
     dragAnimationFrame = null
-    stopScrubTicker()
     listeners.abort()
     seekQueue.dispose()
     vfxMotion.dispose()

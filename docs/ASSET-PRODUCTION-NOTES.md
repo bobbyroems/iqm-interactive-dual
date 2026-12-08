@@ -160,6 +160,30 @@ Two encoding choices worth not re-litigating:
   master, which is visually lossless. CRF 18 gains nothing visible and costs
   another 23 MB of Git LFS (62 MB versus 42 MB).
 
+### States of Matter slider stops
+
+The slider's ticks and magnetic detents share `TIMELINE_STOPS` in
+`src/js/modules/states-of-matter/timeline.js`. These are visual resting points,
+not H.264 keyframes or the label crossfade boundaries at frames 100/200/300.
+Reviewing the 300-frame, 24 fps footage gives these zero-based stops:
+
+- **0 / 0.00 s / 0%:** intact ice cube.
+- **140 / 5.83 s / 35.1%:** settled water, after the last ice disappears.
+- **240 / 10.00 s / 60.2%:** clearly visible steam, before the shot clouds over.
+- **399 / 100%:** fully revealed topoconductor still. This is a virtual timeline
+  position; the video holds frame 299 (12.46 s).
+
+Keep all four tick centres within the thumb's actual travel, including endpoints
+(60–1440 px on the 1500 px rail). Pointer input tracks directly, coalesced once per
+animation frame, without a speed cap, per-gesture limit or post-release travel.
+Within four frames of a stop it locks exactly; attraction blends out smoothly to
+normal tracking at twelve frames (about 3% of the timeline). Keyboard arrows
+retain unsnapped one-frame precision. The existing latest-request seek queue
+keeps only one decode in flight rather than accumulating pointer events.
+
+If the footage changes, recheck these visual stops as well as the all-intra
+encoding; do not infer them by dividing the new clip into equal sections.
+
 ### Module 03 loop audio
 
 The three kiosk loops were made from Freesound's public HQ MP3 previews because

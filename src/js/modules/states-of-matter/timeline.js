@@ -27,6 +27,15 @@ export const MATTER_PHASES = Object.freeze([
   })
 ])
 
+/* Settled water and visible steam, rather than the label crossfade boundaries.
+   The fourth stop is a fully revealed still, not another video frame. */
+export const TIMELINE_STOPS = Object.freeze([
+  Object.freeze({ id: 'solid', frame: 0 }),
+  Object.freeze({ id: 'liquid', frame: 140 }),
+  Object.freeze({ id: 'gas', frame: 240 }),
+  Object.freeze({ id: 'topoconductor', frame: TIMELINE_LAST_FRAME })
+])
+
 function finiteNumber(value, fallback = 0) {
   const number = Number(value)
   return Number.isFinite(number) ? number : fallback
@@ -46,6 +55,18 @@ export function progressToFrame(progress) {
 
 export function frameToProgress(frame) {
   return clampFrame(frame) / TIMELINE_LAST_FRAME
+}
+
+export function snapTimelineFrame(frame) {
+  const safeFrame = clampFrame(frame)
+  for (const stop of TIMELINE_STOPS) {
+    const distance = safeFrame - stop.frame
+    if (Math.abs(distance) > 12) continue
+    /* A small detent blends back to direct tracking without a jump at its edge. */
+    const tracking = smoothstep(4, 12, Math.abs(distance))
+    return clampFrame(stop.frame + distance * tracking)
+  }
+  return safeFrame
 }
 
 /**
