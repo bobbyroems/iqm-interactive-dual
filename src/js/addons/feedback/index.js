@@ -68,19 +68,8 @@ export function createFeedbackAddon({
     <h2 class="kiosk-settings__label">Visitor feedback</h2>
     <fieldset disabled>
       <label class="feedback-toggle"><input type="checkbox" data-feedback-enabled> Enable feedback</label>
-      <label class="feedback-delay">Prompt after <output>60 s</output>
-        <input class="kiosk-settings__slider" type="range" min="0" max="600" step="15"
-          value="60" aria-label="Feedback prompt delay in seconds" data-feedback-delay>
-      </label>
-      <p class="feedback-controls__hint">On the next menu return, once per visitor. Idle returns do not prompt.</p>
-      <p data-feedback-stats>No responses yet.</p>
-      <div class="feedback-actions">
-        <button type="button" class="feedback-button" data-feedback-export>Export CSV</button>
-        <button type="button" class="feedback-button" data-feedback-clear>Clear data</button>
-      </div>
     </fieldset>
-    <p class="feedback-controls__message" role="status" aria-live="polite"></p>
-    <button type="button" class="feedback-button" data-feedback-retry hidden>Retry storage</button>`
+    <p class="feedback-controls__message" role="status" aria-live="polite" hidden></p>`
   settingsPanel.append(controls)
   stage.append(launcher, overlay)
 
@@ -90,11 +79,8 @@ export function createFeedbackAddon({
   const submit = find('[type="submit"]')
   const skip = find('[data-feedback-skip]')
   const enabled = controls.querySelector('[data-feedback-enabled]')
-  const delay = controls.querySelector('[data-feedback-delay]')
   const settingsMessage = controls.querySelector('.feedback-controls__message')
   const settingsFields = controls.querySelector('fieldset')
-  const retry = controls.querySelector('[data-feedback-retry]')
-  const stats = controls.querySelector('[data-feedback-stats]')
   let state = null
   let open = false
   let saving = false
@@ -104,41 +90,18 @@ export function createFeedbackAddon({
   let visitorGeneration = 0
   let snackbarTimer = null
   let pendingResponse = null
-  const downloads = new Map()
 
   const listen = (element, type, listener, options = {}) => {
     element.addEventListener(type, listener, { ...options, signal: abort.signal })
   }
   const request = (method, payload) => api[method](payload)
-  const downloadCsv = csv => {
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = 'iqm-feedback.csv'
-    document.body.append(anchor)
-    anchor.click()
-    anchor.remove()
-    downloads.set(url, window.setTimeout(() => {
-      URL.revokeObjectURL(url)
-      downloads.delete(url)
-    }, 1000))
-  }
   const updateLauncher = () => {
     launcher.hidden = !state?.preferences.enabled || session.screen !== 'menu'
   }
   const renderState = next => {
     state = next
     enabled.checked = state.preferences.enabled
-    delay.value = String(state.preferences.delaySeconds)
-    controls.querySelector('output').textContent = `${state.preferences.delaySeconds} s`
-    stats.textContent = state.stats.count
-      ? `${state.stats.count} responses | Average ${state.stats.average.toFixed(2)} / 5`
-      : 'No responses yet.'
     updateLauncher()
-  }
-  const reportError = (target, error) => {
-    console.error('[feedback]', error)
-    target.textContent = error.message
   }
   const hideSnackbar = () => {
     window.clearTimeout(snackbarTimer)
@@ -272,56 +235,38 @@ export function createFeedbackAddon({
     await saveResponse(response)
   })
 
-  const settingsAction = async (method, payload, success) => {
+  listen(enabled, 'change', async () => {
     settingsFields.disabled = true
-    settingsMessage.textContent = 'Working...'
+    settingsMessage.hidden = true
     try {
-      const result = await request(method, payload)
-      if (method === 'setPreferences' || method === 'clear') renderState(result)
-      if (method === 'exportCsv') downloadCsv(result)
-      settingsMessage.textContent = success
+      const result = await request('setPreferences', {
+        ...state.preferences,
+        enabled: enabled.checked
+      })
+      if (abort.signal.aborted) return
+      renderState(result)
     } catch (error) {
-      reportError(settingsMessage, error)
+      console.error('[feedback]', error)
+      settingsMessage.textContent = 'Could not change feedback. Please try again.'
+      settingsMessage.hidden = false
       if (state) renderState(state)
     } finally {
       settingsFields.disabled = !state
     }
-  }
-  const savePreferences = () => settingsAction('setPreferences', {
-    enabled: enabled.checked,
-    delaySeconds: Number(delay.value)
-  }, 'Feedback settings saved.')
-  listen(enabled, 'change', savePreferences)
-  listen(delay, 'input', () => {
-    controls.querySelector('output').textContent = `${delay.value} s`
-  })
-  listen(delay, 'change', savePreferences)
-  listen(controls.querySelector('[data-feedback-export]'), 'click', () =>
-    settingsAction('exportCsv', undefined, 'Feedback CSV download started.'))
-  listen(controls.querySelector('[data-feedback-clear]'), 'click', () => {
-    const confirmed = window.confirm(
-      'Permanently delete all saved feedback for this site and browser profile? ' +
-      'Export a CSV first if you need to keep these responses. Settings will not be deleted.'
-    )
-    if (confirmed) void settingsAction('clear', undefined, 'Saved feedback deleted.')
-    else settingsMessage.textContent = 'Canceled.'
   })
 
   const load = async () => {
-    retry.hidden = true
-    settingsMessage.textContent = 'Loading feedback storage...'
     try {
       const next = await request('getState')
       if (abort.signal.aborted) return
       renderState(next)
       settingsFields.disabled = false
-      settingsMessage.textContent = 'Anonymous feedback stays in this browser profile unless exported.'
     } catch (error) {
-      reportError(settingsMessage, error)
-      retry.hidden = false
+      console.error('[feedback]', error)
+      settingsMessage.textContent = 'Feedback is unavailable. Please reload to try again.'
+      settingsMessage.hidden = false
     }
   }
-  listen(retry, 'click', load)
   const ready = load()
 
   return {
@@ -343,11 +288,6 @@ export function createFeedbackAddon({
       close({ restoreFocus: false })
       hideSnackbar()
       abort.abort()
-      for (const [url, timer] of downloads) {
-        window.clearTimeout(timer)
-        URL.revokeObjectURL(url)
-      }
-      downloads.clear()
       launcher.remove()
       overlay.remove()
       controls.remove()

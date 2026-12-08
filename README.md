@@ -138,17 +138,17 @@ uses the normal menu idle timeout and is dismissed when returning to the start.
 Returning to the start also clears snackbars and any failed response awaiting
 retry, so a later visitor does not inherit the previous visitor's notification.
 
-In the settings cog, scroll to **Visitor feedback** to:
+The settings cog's **Visitor feedback** section exposes only **Enable feedback**,
+which enables/disables both the button and automatic offers. Changing it preserves
+the configured delay and all saved responses. Prompt timing, rating statistics,
+CSV export, data deletion and storage-retry controls are not present in the visitor
+settings. No replacement admin interface is currently provided.
 
-- enable/disable both the button and automatic offers;
-- adjust the delay from 0 to 600 seconds (0 means the first module return);
-- view response count and average rating;
-- export CSV as a browser download (`iqm-feedback.csv`);
-- clear saved responses after a separate confirmation (preferences are retained).
-
-These controls use the existing settings surface, not an authenticated admin area.
-CSV exports remain wherever the operator saves them; clearing kiosk data does not
-delete previously exported files.
+The storage API retains timing preferences, statistics, CSV formatting and clearing
+for a future operator interface. Existing saved timing preferences still apply;
+new profiles default to 60 seconds. Removing these controls from the UI is not an
+authorization boundary: IndexedDB remains accessible to someone with access to
+the browser profile or developer tools.
 
 Records and preferences use the `iqm-feedback` IndexedDB database, version 1,
 in both regular browsers and Electron. There is no feedback filesystem or IPC
@@ -162,13 +162,16 @@ databases. For example, a Vite server changing ports starts with separate feedba
 and Electron's packaged `iqm-app` origin does not share data with a browser.
 Clearing site data, deleting a profile, private-browsing cleanup or browser storage
 eviction can remove records. There is no application-level expiration; export CSV
-regularly for a durable backup. Keep the same URL and profile for ongoing collection.
-Browser download settings determine where CSV files are saved.
+regularly for a durable backup through an operator tool using the storage API.
+There is currently no in-app export button. Keep the same URL and profile for
+ongoing collection.
 
 Read/write transactions serialize concurrent updates, including from separate
 tabs, and success is reported only after commit. Quota, blocked-storage and
 damaged-data errors are surfaced, not silently replaced with empty feedback.
-If browser storage is unavailable, settings offers **Retry storage**.
+If browser storage is unavailable, the checkbox is disabled and a brief message
+asks the user to reload. Failed checkbox changes restore the saved value and show
+a retry message; technical details are logged to the console.
 
 Old Electron `feedback/feedback.json` files are no longer read, written or
 automatically imported. Existing files are left untouched. Export from the older
@@ -181,19 +184,19 @@ for masking. Browser previews and Electron use the same feedback code.
 
 ### Extension points
 
-- `src/js/addons/feedback/index.js` owns the modal and operator UI, exposing
+- `src/js/addons/feedback/index.js` owns the modal and visitor enable control, exposing
   `onScreen`, `close`, `isOpen` and `dispose`, with an injectable storage API.
 - `src/js/addons/feedback/session.js` owns the independently tested prompt policy.
 - `src/js/addons/feedback/storage.js` owns IndexedDB version 1, validation,
   statistics and CSV formatting.
   Changes to persisted record shape should include an explicit schema migration.
-- Navigation in `KioskApp` only sends screen/module context. CSV downloading and
-  confirmed clearing use standard browser APIs.
+- Navigation in `KioskApp` only sends screen/module context.
 
 `npm run check:feedback` exercises real Chromium IndexedDB on an HTTP browser page
 with no preload and on the packaged Electron protocol. It checks concurrent and
 aborted writes, damaged-data protection, reload persistence, the modal/snackbar,
-save failure and retry, session/idle behavior, CSV downloads and confirmed clearing.
+save failure and retry, session/idle behavior, the visitor-only settings surface,
+enable-toggle persistence and preservation of configured timing and responses.
 All browser profiles and downloads are temporary and cleaned up after Electron
 exits. It does not touch the installed kiosk's records or the user's browser data.
 

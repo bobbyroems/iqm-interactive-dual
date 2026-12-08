@@ -208,29 +208,12 @@
   accent-color: var(--color-cta);
 }
 
-.feedback-delay {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 20px;
-}
-
-.feedback-delay input {
-  width: 100%;
-}
-
 .feedback-controls p {
   margin: 0;
 }
 
-.feedback-controls__hint,
 .feedback-controls__message {
   color: var(--color-muted);
-}
-
-.feedback-controls .feedback-button {
-  padding: 18px 24px;
-  font-size: 30px;
 }
 
 .feedback-overlay[hidden],

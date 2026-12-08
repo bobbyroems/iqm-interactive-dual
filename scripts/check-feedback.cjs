@@ -151,9 +151,16 @@ async function runScenario({ url, browser }) {
   if (browser) assert.equal(await run('typeof window.kiosk'), 'undefined')
   await checkStorage(run)
   const store = {
-    getState: () => run('__feedbackTestStore.getState()'),
-    exportCsv: () => run('__feedbackTestStore.exportCsv()')
+    getState: () => run('__feedbackTestStore.getState()')
   }
+  assert.deepEqual(await run(`[...document.querySelectorAll(
+    '#kiosk-settings-panel .feedback-controls input, #kiosk-settings-panel .feedback-controls button'
+  )].map(element => ({ tag: element.tagName, type: element.type }))`),
+  [{ tag: 'INPUT', type: 'checkbox' }], 'visitor feedback settings contain only the enable checkbox')
+  assert.equal(await run(`document.querySelectorAll(
+    '[data-feedback-delay], [data-feedback-stats], [data-feedback-export], [data-feedback-clear], [data-feedback-retry]'
+  ).length`), 0, 'admin controls and readouts are removed, not hidden')
+  assert.equal(await run('document.querySelector(".feedback-controls__message").hidden'), true)
   assert.equal(await run('document.querySelector(".feedback-launcher").hidden'), true)
   await run('__kioskApp.openMenu(); document.querySelector(".feedback-launcher").click()')
   assert.equal(await run('__kioskApp.feedback.isOpen()'), true)
@@ -194,6 +201,11 @@ async function runScenario({ url, browser }) {
   await waitFor('document.querySelector(".feedback-snackbar").textContent.includes("quota exceeded")')
   assert.equal((await store.getState()).stats.count, 0)
   assert.equal(await run('document.querySelector(".feedback-snackbar button").hidden'), false)
+  await run('document.querySelector("[data-feedback-enabled]").click()')
+  await waitFor('!document.querySelector(".feedback-controls__message").hidden')
+  assert.equal(await run('document.querySelector("[data-feedback-enabled]").checked'), true,
+    'failed preference changes restore the persisted checkbox value')
+  assert.equal((await store.getState()).preferences.enabled, true)
   await run('IDBDatabase.prototype.transaction = __originalTransaction; void 0')
   await run('document.querySelector(".feedback-snackbar button").click()')
   await waitFor('document.querySelector(".feedback-snackbar").textContent.includes("Thank you!")')
@@ -209,9 +221,7 @@ async function runScenario({ url, browser }) {
   assert.deepEqual(saved.reasons, [])
   assert.equal(saved.appVersion, version)
   await waitFor('document.querySelector(".feedback-snackbar").hidden')
-  await run(`document.querySelector('[data-feedback-delay]').value = '0';
-    document.querySelector('[data-feedback-delay]').dispatchEvent(new Event('change'))`)
-  await waitFor('document.querySelector(".feedback-controls__message").textContent.includes("settings saved")')
+  await run('__feedbackTestStore.setPreferences({ enabled: true, delaySeconds: 0 })')
 
   await load()
   assert.deepEqual((await store.getState()).stats, { count: 1, average: 4 })
@@ -241,39 +251,28 @@ async function runScenario({ url, browser }) {
     const closed = !__kioskApp.feedback.isOpen();
     __kioskApp.goHome();
     closed`), true)
-  await waitFor('document.querySelector("[data-feedback-stats]").textContent.startsWith("2 responses")')
+  await waitFor('__feedbackTestStore.getState().then(state => state.stats.count === 2)')
   assert.equal(await run('document.querySelector(".feedback-snackbar").hidden'), true)
   await run('__kioskApp.openMenu()')
   assert.deepEqual((await store.getState()).stats, { count: 2, average: 3 })
-  const exportPath = path.join(directory, `${browser ? 'browser' : 'electron'}-ratings.csv`)
-  const downloaded = new Promise((resolve, reject) => {
-    session.defaultSession.once('will-download', (_event, item) => {
-      item.setSavePath(exportPath)
-      item.once('done', (_done, state) => {
-        if (state === 'completed') resolve()
-        else reject(new Error(`CSV download ${state}`))
-      })
-    })
-  })
-  await run('document.querySelector("[data-feedback-export]").click()')
-  await downloaded
-  await waitFor('document.querySelector(".feedback-controls__message").textContent.includes("download started")')
-  assert.equal(await fs.readFile(exportPath, 'utf8'), await store.exportCsv())
-  await run('globalThis.confirm = () => false; document.querySelector("[data-feedback-clear]").click()')
-  assert.equal(await run('document.querySelector(".feedback-controls__message").textContent'), 'Canceled.')
-  assert.equal((await store.getState()).stats.count, 2)
-  await run('globalThis.confirm = () => true; document.querySelector("[data-feedback-clear]").click()')
-  await waitFor('document.querySelector(".feedback-controls__message").textContent.includes("deleted")')
-  assert.equal((await store.getState()).stats.count, 0)
   await run('document.querySelector("[data-feedback-enabled]").click()')
-  await waitFor('document.querySelector(".feedback-controls__message").textContent.includes("settings saved")')
+  await waitFor('!document.querySelector(".feedback-controls fieldset").disabled')
+  assert.equal(await run('document.querySelector(".feedback-launcher").hidden'), true)
+  assert.equal((await store.getState()).stats.count, 2, 'disabling feedback preserves saved responses')
   await load()
   assert.deepEqual((await store.getState()).preferences, { enabled: false, delaySeconds: 0 })
+  await run('__kioskApp.openMenu()')
   assert.equal(await run('document.querySelector(".feedback-launcher").hidden'), true)
+  await run('document.querySelector("[data-feedback-enabled]").click()')
+  await waitFor('!document.querySelector(".feedback-controls fieldset").disabled')
+  assert.equal(await run('document.querySelector(".feedback-launcher").hidden'), false)
+  assert.deepEqual((await store.getState()).preferences, { enabled: true, delaySeconds: 0 },
+    'the visitor toggle preserves the configured prompt delay')
+  assert.equal(await run('document.querySelector(".feedback-controls__message").hidden'), true)
   await run('__kioskApp.feedback.dispose()')
   assert.equal(await run('Boolean(document.querySelector(".feedback-snackbar"))'), false)
   window.destroy()
-  console.log(`Feedback ${browser ? 'browser (HTTP, no preload)' : 'Electron (packaged protocol)'} check passed: real IndexedDB, concurrent/aborted writes, corruption protection, reload persistence, modal/snackbar, retry, CSV download and confirmed clear.`)
+  console.log(`Feedback ${browser ? 'browser (HTTP, no preload)' : 'Electron (packaged protocol)'} check passed: real IndexedDB, concurrent/aborted writes, corruption protection, reload persistence, modal/snackbar, retry and visitor-only settings.`)
 }
 
 async function main() {
