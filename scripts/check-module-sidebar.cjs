@@ -53,7 +53,7 @@ async function main() {
 
   const open = async () => {
     await run(`document.querySelector('#module-sidebar-launcher').click()`)
-    await sleep(300)
+    await waitUntil(`document.querySelector('#module-sidebar').getAnimations({ subtree: true }).length === 0`)
     assert.equal(await run('__kioskApp.moduleSidebar.isOpen()'), true)
     assert.equal(await run(`(() => {
       const band = document.querySelector('#module-host .kiosk-module-band');
@@ -62,11 +62,51 @@ async function main() {
         .every(button => getComputedStyle(button).backgroundImage === gradient);
     })()`), true, 'both utility backgrounds match the active module band')
   }
+  const sampleMotion = async (action, duration) => {
+    const motion = await run(`(() => {
+      ${action};
+      const overlay = document.querySelector('#module-sidebar');
+      const panel = document.querySelector('#module-sidebar-panel');
+      const backdrop = overlay.querySelector('.module-sidebar__backdrop');
+      const animations = overlay.getAnimations({ subtree: true });
+      for (const animation of animations) {
+        animation.pause();
+        animation.currentTime = animation.effect.getTiming().duration / 2;
+      }
+      const style = getComputedStyle(backdrop);
+      const result = {
+        durations: animations.map(animation => animation.effect.getTiming().duration),
+        x: new DOMMatrixReadOnly(getComputedStyle(panel).transform).m41,
+        opacity: Number.parseFloat(style.opacity),
+        hidden: overlay.hidden,
+        inert: overlay.inert
+      };
+      for (const animation of animations) animation.play();
+      return result;
+    })()`)
+    assert.deepEqual(motion.durations, [duration, duration], 'panel and blurred backdrop animate together')
+    assert.ok(motion.x > 0 && motion.x < 1620, 'panel has an intermediate slide position')
+    assert.ok(motion.opacity > 0 && motion.opacity < 1, 'blurred and dimmed backdrop fades through an intermediate opacity')
+    assert.equal(motion.hidden, false, 'overlay stays rendered throughout the transition')
+    return motion
+  }
   await open()
   const geometry = await run(`(async () => {
-    for (const image of document.querySelectorAll('#module-sidebar img')) {
-      try { await image.decode(); }
-      catch (error) { throw new Error('Sidebar artwork failed to decode: ' + image.src + ': ' + error.message); }
+    const sources = new Map([...document.querySelectorAll('#module-sidebar img')].map(image => [image.currentSrc || image.src, image]));
+    for (const [source, image] of sources) {
+      if (source.endsWith('.svg')) {
+        await image.decode();
+        continue;
+      }
+      // Validate the bytes without depending on the animated element's decode lifecycle.
+      const response = await fetch(source);
+      if (!response.ok) throw new Error('Sidebar artwork failed to load: ' + source + ': ' + response.status);
+      try {
+        const bitmap = await createImageBitmap(await response.blob());
+        bitmap.close();
+      } catch (error) {
+        throw new Error('Sidebar artwork failed to decode: ' + source + ': ' + error.message);
+      }
     }
     document.querySelector('#module-sidebar-grid').scrollTop = 0;
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -123,6 +163,33 @@ async function main() {
     await sleep(200)
     await fs.writeFile(path.resolve(process.env.IQM_SIDEBAR_SCREENSHOT), (await page.capturePage()).toPNG())
   }
+
+  assert.equal((await sampleMotion(`__kioskApp.moduleSidebar.close()`, 320)).inert, true, 'closing controls cannot receive input')
+  await waitUntil(`document.querySelector('#module-sidebar').hidden`)
+  await sampleMotion(`__kioskApp.moduleSidebar.open()`, 440)
+  await waitUntil(`document.querySelector('#module-sidebar').getAnimations({ subtree: true }).length === 0`)
+  await sampleMotion(`__kioskApp.moduleSidebar.close()`, 320)
+  await open()
+  await sleep(400)
+  assert.equal(await run(`document.querySelector('#module-sidebar').hidden`), false, 'reopening cancels pending dismissal')
+  await run(`__kioskApp.moduleSidebar.close()`)
+  await waitUntil(`document.querySelector('#module-sidebar').hidden`)
+
+  page.debugger.attach('1.3')
+  await page.debugger.sendCommand('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+  })
+  const reducedMotion = await run(`(() => {
+    __kioskApp.moduleSidebar.open();
+    const overlay = document.querySelector('#module-sidebar');
+    const animations = overlay.getAnimations({ subtree: true }).length;
+    __kioskApp.moduleSidebar.close();
+    return { animations, hidden: overlay.hidden, backgroundInert: document.querySelector('#module-host').inert };
+  })()`)
+  assert.deepEqual(reducedMotion, { animations: 0, hidden: true, backgroundInert: false }, 'reduced motion opens and closes immediately')
+  await page.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] })
+  page.debugger.detach()
+  await open()
 
   await run(`document.querySelector('#module-sidebar-panel button').focus()`)
   page.sendInputEvent({ type: 'keyDown', keyCode: 'Tab', modifiers: ['shift'] })
@@ -196,7 +263,7 @@ async function main() {
   assert.equal(await run('__kioskApp.router.currentScreen'), 'menu', 'idle navigation closes drawer')
   assert.equal(await run('__kioskApp.moduleSidebar.isOpen()'), false)
   assert.deepEqual(await run('sidebarErrors'), [])
-  console.log('Module sidebar passed: visibility, artwork, three-column no-scroll layout, focus, dismissal, restart, all nine modules, touch swipe, Welcome and idle return.')
+  console.log('Module sidebar passed: visibility, artwork, three-column no-scroll layout, focus, dismissal, restart, all nine modules, touch swipe, transitions, Welcome and idle return.')
 }
 
 main().catch(error => {

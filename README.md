@@ -26,6 +26,9 @@ npm run dev
 
 Development mode opens a resizable 9:16 Electron window. It starts at port 5173 and automatically advances to the next available port when that port is occupied. The UI is always laid out on a logical 2160 × 3840 canvas and scaled to fit the window, so the same coordinates are used in development and on the physical kiosk.
 
+The module sidebar slides in over 440 ms and dismisses over 320 ms, with matching
+backdrop blur and dimming transitions. Reduced-motion mode skips these transitions.
+
 ## Useful commands
 
 ```bash

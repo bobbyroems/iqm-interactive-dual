@@ -32,9 +32,21 @@
 }
 
 .module-sidebar {
+  --sidebar-duration: 320ms;
+  --sidebar-easing: cubic-bezier(0.4, 0, 0.6, 1);
+
   position: absolute;
   z-index: 300;
   inset: 0;
+}
+
+.module-sidebar.is-open {
+  --sidebar-duration: 440ms;
+  --sidebar-easing: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.module-sidebar:not(.is-open) {
+  pointer-events: none;
 }
 
 .module-sidebar__backdrop {
@@ -46,6 +58,12 @@
   border: 0;
   backdrop-filter: blur(15px);
   background: rgba(0, 0, 0, 0.3);
+  opacity: 0;
+  transition: opacity var(--sidebar-duration) var(--sidebar-easing);
+}
+
+.module-sidebar.is-open .module-sidebar__backdrop {
+  opacity: 1;
 }
 
 .module-sidebar__panel {
@@ -58,7 +76,12 @@
   background: #fff;
   color: var(--band-ink);
   box-shadow: 2px 0 4px rgba(0, 0, 0, 0.14);
-  animation: module-sidebar-enter 260ms var(--ease-out);
+  transform: translateX(100%);
+  transition: transform var(--sidebar-duration) var(--sidebar-easing);
+}
+
+.module-sidebar.is-open .module-sidebar__panel {
+  transform: translateX(0);
 }
 
 .module-sidebar__close {
@@ -192,13 +215,14 @@
   outline-offset: -14px;
 }
 
-@keyframes module-sidebar-enter {
-  from { transform: translateX(100%); }
-  to { transform: translateX(0); }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .module-sidebar__panel {
-    animation: none;
+  .module-sidebar,
+  .module-sidebar.is-open {
+    --sidebar-duration: 0ms;
+  }
+
+  .module-sidebar__panel,
+  .module-sidebar__backdrop {
+    transition: none;
   }
 }

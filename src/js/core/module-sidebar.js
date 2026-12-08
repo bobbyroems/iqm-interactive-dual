@@ -29,6 +29,7 @@ export function createModuleSidebar({
   const closeButton = panel.querySelector('[data-sidebar-action="close"]')
   const tiles = new Map()
   let inertElements = []
+  let exitTimer = null
 
   for (const module of MODULES.filter(isPlayable)) {
     const tile = document.createElement('button')
@@ -66,10 +67,28 @@ export function createModuleSidebar({
     tiles.set(module.id, { tile, badge })
   }
 
-  const isOpen = () => !overlay.hidden
+  const isOpen = () => overlay.classList.contains('is-open')
+  const finishClose = () => {
+    root.defaultView.clearTimeout(exitTimer)
+    exitTimer = null
+    if (!isOpen()) overlay.hidden = true
+  }
+  panel.addEventListener('transitionend', event => {
+    if (event.target === panel && event.propertyName === 'transform' && !isOpen()) finishClose()
+  })
+
   const close = ({ restoreFocus = true } = {}) => {
     if (!isOpen()) return
-    overlay.hidden = true
+    overlay.classList.remove('is-open')
+    overlay.inert = true
+    overlay.setAttribute('aria-hidden', 'true')
+    const duration = Number.parseFloat(root.defaultView.getComputedStyle(overlay).getPropertyValue('--sidebar-duration'))
+    if (duration > 0) {
+      // Guard against a cancelled transition or a screen hidden during navigation.
+      exitTimer = root.defaultView.setTimeout(finishClose, duration + 50)
+    } else {
+      finishClose()
+    }
     launcher.setAttribute('aria-expanded', 'false')
     for (const [element, inert] of inertElements) element.inert = inert
     inertElements = []
@@ -78,6 +97,8 @@ export function createModuleSidebar({
 
   const open = () => {
     if (isOpen() || !canOpen()) return
+    root.defaultView.clearTimeout(exitTimer)
+    exitTimer = null
     const activeId = getActiveModuleId()
     const nextId = nextPlayableModule(activeId)?.id
     for (const [id, { tile, badge }] of tiles) {
@@ -86,6 +107,11 @@ export function createModuleSidebar({
       badge.hidden = id !== nextId
     }
     overlay.hidden = false
+    overlay.inert = false
+    overlay.removeAttribute('aria-hidden')
+    // Commit the offscreen pose before starting a fresh entrance.
+    overlay.getBoundingClientRect()
+    overlay.classList.add('is-open')
     launcher.setAttribute('aria-expanded', 'true')
     const backgroundElements = [
       ...[...stage.children].filter(element => element !== screen),
