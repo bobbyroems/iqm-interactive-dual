@@ -1,6 +1,7 @@
 node_modules/
 dist/
 build/
+screenshots/
 .DS_Store
 *.log
 _reference/
