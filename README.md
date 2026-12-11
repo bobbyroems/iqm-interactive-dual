@@ -88,35 +88,6 @@ on the kiosk PC.
 
 ## Current implementation
 
-### Screenshot review task
-
-```bash
-npm run capture:screenshots
-npm run capture:screenshots -- --list
-npm run capture:screenshots -- --only states-of-matter,nanoscale
-```
-
-The on-demand task starts its own local Vite server and isolated Electron
-window using the existing dependencies; no running dev server is needed.
-It captures the attract screen and the eight module rows in the supplied
-Figma screenshot overview, including module-selection cards, key interaction
-states and Up next overlays. Module 09 is not part of that reference.
-`--list` shows the exact checklist; `--only` accepts its group IDs.
-
-Each run writes **1080 x 1920 PNGs**, a capture manifest and a clickable HTML
-contact sheet to `screenshots/<timestamp>/` (gitignored). Open `index.html`
-locally to review the set. The contact sheet documents differences between
-the older reference frames and the current app. Animation frames and random
-coin outcomes are representative, not pixel-stable regression baselines.
-
-The task drives existing visitor controls, waits for state/media readiness
-and lets entrance animations settle. It uses a temporary Electron profile,
-mutes audio and blocks external requests (including analytics); it does not
-alter your normal kiosk settings. A failed state stops the run with a nonzero
-exit code, preserving partial output, `failure.png` when possible, and error
-details in the manifest/contact sheet. Run on a desktop with working GPU
-support for the WebGL experiences.
-
 The renderer already provides:
 
 - an attract screen;

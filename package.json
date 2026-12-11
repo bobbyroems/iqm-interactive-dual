@@ -7,7 +7,6 @@
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "capture:screenshots": "node scripts/capture-kiosk.cjs",
     "generate:browser-images": "node scripts/generate-browser-images.mjs",
     "generate:coin-textures": "node scripts/generate-coin-textures.mjs",
     "generate:som-frost": "node scripts/generate-som-frost-assets.mjs",
