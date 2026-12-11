@@ -38,7 +38,46 @@ npm run package:win:kiosk # Complete client ZIP with one-click install/update
 npm run package:win:pro # Windows Pro event ZIP: fullscreen + Explorer/session control
 npm run package:win:review # Portable Windows EXE (windowed 9:16 review build)
 npm run check:module-controls # Headless raised/lowered module layout checks
+npm run capture:screenshots # Capture key moments in all nine modules
 ```
+
+## Screenshot collections
+
+Run `npm run capture:screenshots` from the repository root. It starts its own
+hidden Electron window and local Vite server, walks the real interactions, and
+closes both when finished. It does not need an already-running app or a build.
+Each run saves **1080 x 1920 PNGs only** under
+`screenshots/<timestamp>/<module-id>/`, with ordered descriptive filenames ending
+in `--raised.png` or `--lowered.png`. The attract screen and each module's menu
+card are captured once. Generated collections are ignored by Git.
+
+The walkthroughs follow the screenshot rows on Figma's
+[Fit Finish Notes](https://www.figma.com/design/WfzkfkKOA0Gy3RGHQgIr25/-INTERNAL--IQM-Modules?node-id=2720-318):
+principles and their outcomes, matter phases, material explanations and joining,
+device tuning, atom assembly and defect repair, Majorana assembly, computation
+steps, nanoscale zoom stops, and completion popups. Quantum Platform adds its
+overview, every stack layer, and completion. Captures show the **current app**,
+not the old reference artwork or annotations. Removed/revised copy-only screens
+use the current story steps; the duplicate principles reference is captured once.
+Animations and random outcomes remain live, so poses and coin results may vary.
+
+```bash
+npm run capture:screenshots -- --only states-of-matter,quantum-platform
+npm run capture:screenshots -- --only build-majorana-2 --position lowered
+npm run capture:screenshots -- --out "C:\kiosk-review"
+npm run capture:screenshots -- --help
+```
+
+The default is all modules in both control positions. `--out` selects a parent
+directory; a new timestamped folder is always created. Allow several minutes for
+the full collection. Captures use an isolated temporary profile, default
+settings, and block external requests (including analytics); they do not alter
+your running kiosk or preferences. The temporary profile/cache is removed on exit.
+An unreachable step stops the command with a nonzero exit code and identifies
+the failing moment; completed PNGs remain for diagnosis. Rerun a module with
+`--only` after resolving the failure. Walkthroughs and moment names live in
+`scripts/screenshot-moments.cjs`; update the affected action/readiness predicate
+when the experience changes.
 
 `package:win:review` creates a single, no-install EXE in `build/review/`. It
 opens the production renderer in a resizable window on the primary display,
