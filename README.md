@@ -130,7 +130,8 @@ on the kiosk PC.
 
 The renderer already provides:
 
-- reachable controls in all nine modules: **Lower controls** at the bottom moves
+- reachable controls on attract, module selection, and in all nine modules:
+  **Lower controls** at the bottom moves
   the utility header and module bar down; **Raise controls** at the top restores
   them. Content moves with the layout, with descriptions near the interactions.
   Lowered layouts keep backgrounds continuous in Protecting Information and
@@ -139,7 +140,10 @@ The renderer already provides:
   States of Matter extends its raised media and frost frame to the bottom edge
   without changing the lowered layout, repainting the frost during height
   transitions so it stays visible.
-  The choice survives module changes and restarts until idle or return to start.
+  Attract and module selection move their artwork, copy, and interactions together;
+  the Center menu uses a smaller shift to keep pagination above the lowered header.
+  The choice survives module changes, module restarts, and manual return to start,
+  and resets after inactivity, including on the attract screen.
   Switching preserves progress and playback, takes 300 ms, and is instant with
   reduced motion enabled. Both buttons support touch and keyboard focus.
   Quantum vs Classical submodule handoffs slide the module bar and numbered

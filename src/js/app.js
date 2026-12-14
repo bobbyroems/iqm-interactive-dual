@@ -21,7 +21,7 @@ import { createKioskSettings } from './core/kiosk-settings.js'
 import { configureIdleTimeouts } from './core/idle-timeouts.js'
 import { splitTextForReveal } from './core/text-reveal.js'
 import { ModuleHost } from './core/module-host.js'
-import { resetModuleControlHeight } from './core/module-control-height.js'
+import { mountModuleControlHeight, resetModuleControlHeight } from './core/module-control-height.js'
 import { ScreenRouter } from './core/screen-router.js'
 import { StageScaler } from './core/stage-scaler.js'
 import { createMajoranaScene } from './modules/build-majorana-2/majorana-scene.js'
@@ -218,6 +218,16 @@ export class KioskApp {
     this.auroraBackgrounds = mountAuroraBackgrounds(this.root)
     this.renderModuleMenu()
     this.bindEvents()
+    this.screenControlHeightDisposers?.forEach(dispose => dispose())
+    this.screenControlHeightDisposers = ['attract', 'menu'].map(screen =>
+      mountModuleControlHeight({
+        root: this.root.querySelector(`[data-screen="${screen}"]`),
+        onActivity: () => {
+          if (this.router.currentScreen === 'attract') this.armIdle()
+          else this.onActivity()
+        }
+      })
+    )
     installPressBloom(this.root)
     installButtonTapSound(this.root)
     this.settings = createKioskSettings({
@@ -732,12 +742,14 @@ export class KioskApp {
 
   goHome() {
     if (this.isOpeningExperience) return
-    resetModuleControlHeight()
     this.moduleCarousel.setActive(false)
     this.majoranaPreviewController?.setSuspended(true)
     this.activeModuleId = null
     this.settings?.close()
     this.idleController.stop()
+    if (this.root.querySelector('[data-screen="attract"]').dataset.controlPosition === 'lowered') {
+      this.armIdle()
+    }
     stopAmbient()
     this.router.show('attract')
     this.deferModuleUnmount()

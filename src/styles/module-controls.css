@@ -45,8 +45,32 @@
   translate: 0 var(--control-scene-y);
 }
 
-#kiosk-stage:has(.screen--module.is-active [data-control-position='lowered']) .kiosk-settings {
+#kiosk-stage:has(
+  .screen--module.is-active [data-control-position='lowered'],
+  .screen.is-active[data-control-position='lowered']
+) .kiosk-settings {
   bottom: max(400px, var(--development-settings-bottom, 0px));
+}
+
+.screen[data-control-position] {
+  transition:
+    opacity 360ms ease,
+    visibility 0s linear 360ms,
+    --control-content-y 300ms ease-in-out;
+}
+
+.screen[data-control-position].is-active {
+  transition-delay: 0s;
+}
+
+.screen[data-control-position] > :is(.attract-body, .menu-body) {
+  margin-top: 120px;
+  translate: 0 var(--control-content-y);
+}
+
+/* Center already uses the lower third; keep its pagination above the header. */
+#kiosk-stage[data-layout='center'] .screen--menu[data-control-position='lowered'] {
+  --control-content-y: 120px;
 }
 
 [data-control-position] > [data-height-header] {
@@ -361,6 +385,10 @@
 
   [data-control-position] {
     transition-duration: 0s;
+  }
+
+  .screen[data-control-position] {
+    transition-property: opacity, visibility;
   }
 
   [data-control-motion] > :is([data-height-header], .kiosk-module-band, .module-control-height) {

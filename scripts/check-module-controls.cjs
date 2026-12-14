@@ -116,7 +116,8 @@ async function main() {
   })()`)
 
   const onlyFlag = process.argv.indexOf('--only')
-  const selected = onlyFlag < 0 ? modules : modules.filter(id => process.argv[onlyFlag + 1].split(',').includes(id))
+  const selected = process.argv.includes('--screens-only') ? []
+    : onlyFlag < 0 ? modules : modules.filter(id => process.argv[onlyFlag + 1].split(',').includes(id))
   const surfaceSelectors = {
     'protecting-information': '.pqi__experience',
     'build-majorana-2': '.majorana-module__views',
@@ -467,7 +468,146 @@ async function main() {
     }
     await run('resetHeight(); host.unmount()')
   }
-  log(`PASS: ${selected.length} module layouts, keyboard operation, retained state, exit and session persistence.`)
+  await window.loadURL(`http://127.0.0.1:${server.httpServer.address().port}/`)
+  await run(`(async () => {
+    const deadline = Date.now() + 45000;
+    while (!document.querySelector('.screen--attract > .module-control-height')) {
+      if (Date.now() > deadline) throw new Error('Screen controls did not mount');
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    await document.fonts.ready;
+    window.settleControls = () => new Promise(resolve => setTimeout(resolve, 500));
+    window.screenLayout = () => {
+      const screen = document.querySelector('.screen.is-active');
+      const stage = document.getElementById('kiosk-stage').getBoundingClientRect();
+      const scale = stage.width / 2160;
+      const box = element => {
+        const r = element.getBoundingClientRect();
+        return { top: (r.top - stage.top) / scale, bottom: (r.bottom - stage.top) / scale };
+      };
+      const reachable = element => {
+        const r = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      };
+      const toggle = screen.querySelector('.module-control-height');
+      const targets = [...screen.querySelectorAll('#start-button, .module-carousel__arrow:not(:disabled), .module-carousel__indicator')];
+      return {
+        screen: screen.dataset.screen,
+        position: screen.dataset.controlPosition,
+        header: box(screen.querySelector('[data-height-header]')),
+        toggle: box(toggle), toggleReachable: reachable(toggle),
+        label: toggle.textContent.trim(),
+        bodyTop: box(screen.querySelector('.attract-body, .menu-body')).top,
+        targets: targets.map(element => ({ ...box(element), reachable: reachable(element) })),
+        text: [...screen.querySelectorAll('h1, .attract-intro, .module-card.is-active h3, .module-card.is-active .module-card__summary')].map(box)
+      };
+    };
+  })()`)
+  for (const screen of ['attract', 'menu']) {
+    for (const layout of screen === 'menu' ? ['top', 'center'] : ['top']) {
+      await run(`(async () => {
+        window.__kioskApp.${screen === 'menu' ? 'openMenu' : 'goHome'}();
+        window.__kioskApp.applyMenuLayout(${JSON.stringify(layout)}, { animate: false });
+        await settleControls();
+      })()`)
+      const raised = await run('screenLayout()')
+      assert.equal(raised.position, 'raised', `${screen}/${layout}: initial raised position`)
+      assert.equal(raised.header.top, 0, `${screen}/${layout}: raised header`)
+      assert.ok(raised.toggleReachable, `${screen}/${layout}: lower toggle reachable`)
+      await run(`document.querySelector('.screen.is-active .module-control-height').focus()`)
+      page.sendInputEvent({ type: 'keyDown', keyCode: 'Space' })
+      page.sendInputEvent({ type: 'keyUp', keyCode: 'Space' })
+      await run('settleControls()')
+      const lowered = await run('screenLayout()')
+      assert.equal(lowered.position, 'lowered', `${screen}/${layout}: keyboard lowering`)
+      assert.equal(lowered.header.top, 3720, `${screen}/${layout}: lowered header`)
+      assert.equal(lowered.toggle.top, 48, `${screen}/${layout}: raise toggle placement`)
+      assert.ok(lowered.toggleReachable, `${screen}/${layout}: raise toggle reachable`)
+      assert.equal(lowered.bodyTop - raised.bodyTop, layout === 'center' ? 120 : 320,
+        `${screen}/${layout}: content moves together`)
+      assert.ok(lowered.targets.every(t => t.top >= 0 && t.bottom <= 3720 && t.reachable),
+        `${screen}/${layout}: controls fit and are reachable: ${JSON.stringify(lowered.targets)}`)
+      assert.ok(lowered.text.every(t => t.top >= 0 && t.bottom <= 3720),
+        `${screen}/${layout}: copy fits above header`)
+      if (screen === 'attract') {
+        assert.equal(await run('window.__kioskApp.idleController.enabled'), true, 'Attract toggle arms idle reset')
+        await run(`document.getElementById('start-button').click(); settleControls()`)
+        assert.equal((await run('screenLayout()')).position, 'lowered', 'Start preserves height')
+      }
+      await run('window.__kioskApp.goHome(); settleControls()')
+      assert.equal((await run('screenLayout()')).position, 'lowered', 'Manual Home preserves height')
+      assert.equal(await run('window.__kioskApp.idleController.enabled'), true, 'Manual Home keeps idle reset armed')
+      await run('window.__kioskApp.idleController.onIdle(); settleControls()')
+      assert.equal((await run('screenLayout()')).position, 'raised', 'Inactivity resets height')
+      assert.equal(await run('window.__kioskApp.idleController.enabled'), false, 'Idle attract stops its timer')
+      log(`${screen}/${layout}: keyboard, content bounds, hit targets, navigation and idle reset verified`)
+    }
+  }
+  await page.debugger.sendCommand('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }]
+  })
+  for (const screen of ['attract', 'menu']) {
+    await run(`window.__kioskApp.${screen === 'menu' ? 'openMenu' : 'goHome'}(); settleControls()`)
+    const point = await run(`(() => {
+      const r = document.querySelector('.screen.is-active .module-control-height').getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    })()`)
+    await page.debugger.sendCommand('Input.dispatchTouchEvent', {
+      type: 'touchStart', touchPoints: [{ ...point, id: 1 }]
+    })
+    await page.debugger.sendCommand('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    const animation = await run(`(() => {
+      const root = document.querySelector('.screen.is-active');
+      return {
+        position: root.dataset.controlPosition,
+        moving: root.dataset.controlMotion,
+        animations: root.getAnimations().map(a => a.transitionProperty)
+      };
+    })()`)
+    assert.equal(animation.position, 'lowered', `${screen}: touch lowering`)
+    assert.equal(animation.moving, 'lowered', `${screen}: animated lowering`)
+    assert.ok(animation.animations.includes('--control-content-y'), `${screen}: content shift animates`)
+    await run('settleControls()')
+    assert.equal((await run('screenLayout()')).header.top, 3720, `${screen}: animation settles`)
+    await run('window.__kioskApp.onIdle(); settleControls()')
+  }
+  await page.debugger.sendCommand('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+  })
+  const reduced = await run(`(async () => {
+    const screen = document.querySelector('.screen.is-active');
+    const body = screen.querySelector('.attract-body');
+    const before = body.getBoundingClientRect().top;
+    screen.querySelector('.module-control-height').click();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const scale = document.getElementById('kiosk-stage').getBoundingClientRect().width / 2160;
+    return {
+      shift: (body.getBoundingClientRect().top - before) / scale,
+      position: screen.dataset.controlPosition,
+      motion: screen.dataset.controlMotion,
+      transition: getComputedStyle(screen).transition,
+      translate: getComputedStyle(body).translate
+    };
+  })()`)
+  assert.equal(reduced.shift, 320, `Reduced motion moves attract content immediately: ${JSON.stringify(reduced)}`)
+  await run('window.__kioskApp.onIdle(); settleControls()')
+  await run(`(async () => {
+    const app = window.__kioskApp;
+    const { getModule } = await import('/js/modules/module-registry.js');
+    app.openMenu();
+    document.querySelector('.screen--menu .module-control-height').click();
+    await app.activateModule(getModule('states-of-matter'));
+    await settleControls();
+  })()`)
+  assert.equal(await run(`document.querySelector('#module-host [data-control-position]').dataset.controlPosition`),
+    'lowered', 'Module inherits screen height')
+  await run(`document.querySelector('#module-host .module-control-height').click(); settleControls()`)
+  await run('window.__kioskApp.openMenu(); settleControls()')
+  assert.equal((await run('screenLayout()')).position, 'raised', 'Menu reflects height changed inside module')
+  await run(`document.querySelector('.screen--menu .module-control-height').click(); settleControls()`)
+  await run('window.__kioskApp.onIdle(); settleControls()')
+  assert.equal((await run('screenLayout()')).position, 'raised', 'Menu inactivity resets height')
+  log(`PASS: attract and both menu layouts, module handoff, plus ${selected.length} module layouts.`)
 }
 
 main().catch(error => {
