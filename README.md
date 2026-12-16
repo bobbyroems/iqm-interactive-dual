@@ -26,6 +26,12 @@ npm run dev
 
 Development mode opens a resizable 9:16 Electron window. It starts at port 5173 and automatically advances to the next available port when that port is occupied. The UI is always laid out on a logical 2160 × 3840 canvas and scaled to fit the window, so the same coordinates are used in development and on the physical kiosk.
 
+On the module selection carousel, Raise/Lower controls also trigger a short,
+direction-aware vertical bob of the hero artwork after a 100 ms delay. It overlaps
+the 300 ms control move and runs for 800 ms (900 ms including the delay), without
+moving card text or background grids.
+The response is disabled when the system requests reduced motion.
+
 ## Useful commands
 
 ```bash

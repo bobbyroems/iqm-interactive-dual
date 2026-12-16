@@ -2,6 +2,73 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createNanoscaleRasterRefresh } from '../src/js/modules/nanoscale/nanoscale-presentation.js'
 import { visibleFramebufferRegion } from '../src/js/core/visible-framebuffer-region.js'
+import {
+  CAROUSEL_HEIGHT_MOTION_MS,
+  carouselHeightMotionOffset,
+  INTENSITY
+} from '../src/js/core/carousel-spring.js'
+import { ModuleCarousel } from '../src/js/core/module-carousel.js'
+
+test('height motion initially lags travel, rebounds gently and settles within 800 ms', () => {
+  const first = carouselHeightMotionOffset(CAROUSEL_HEIGHT_MOTION_MS / 8, 1)
+  const rebound = carouselHeightMotionOffset(CAROUSEL_HEIGHT_MOTION_MS * 3 / 8, 1)
+  const lastBob = carouselHeightMotionOffset(CAROUSEL_HEIGHT_MOTION_MS * 5 / 8, 1)
+  assert.ok(first < -INTENSITY * 0.4 && first > -INTENSITY * 0.8)
+  assert.ok(rebound > 0 && rebound < Math.abs(first) / 2)
+  assert.ok(lastBob < 0 && Math.abs(lastBob) < rebound / 2)
+  for (let elapsed = 0; elapsed <= CAROUSEL_HEIGHT_MOTION_MS; elapsed += 10) {
+    assert.ok(Math.abs(carouselHeightMotionOffset(elapsed, 1)) <= INTENSITY * 0.8)
+    assert.equal(carouselHeightMotionOffset(elapsed, -1), -carouselHeightMotionOffset(elapsed, 1) || 0)
+  }
+  for (const elapsed of [-1, 0, CAROUSEL_HEIGHT_MOTION_MS, CAROUSEL_HEIGHT_MOTION_MS + 200, 60000]) {
+    assert.equal(carouselHeightMotionOffset(elapsed, 1), 0)
+  }
+})
+
+test('carousel height motion retriggers in the new direction and cancels when hidden or reduced', t => {
+  let now = 1000
+  let reducedMotion = false
+  t.mock.method(performance, 'now', () => now)
+  const previousWindow = globalThis.window
+  globalThis.window = {
+    matchMedia: () => ({ matches: reducedMotion }),
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {}
+  }
+  t.after(() => { globalThis.window = previousWindow })
+  const properties = new Map()
+  const element = {
+    addEventListener() {},
+    style: { setProperty: (name, value) => properties.set(name, value) }
+  }
+  const carousel = new ModuleCarousel({
+    root: element, track: element, viewport: element, pagination: element,
+    previousButton: element, nextButton: element
+  })
+  carousel.wobbleForControlHeight('lowered')
+  assert.equal(carousel.getHeightMotionOffset(now + 100), 0)
+  carousel.active = true
+  carousel.wobbleForControlHeight('lowered')
+  const lowerStart = carousel.heightMotion.startedAt
+  assert.ok(lowerStart > now)
+  assert.equal(carousel.getHeightMotionOffset(lowerStart - 1), 0)
+  assert.ok(carousel.getHeightMotionOffset(lowerStart + 100) < 0)
+  now += 350
+  carousel.wobbleForControlHeight('raised')
+  assert.equal(carousel.getHeightMotionOffset(now), 0)
+  const raiseStart = carousel.heightMotion.startedAt
+  assert.ok(carousel.getHeightMotionOffset(raiseStart + 100) > 0)
+  assert.equal(carousel.getHeightMotionOffset(raiseStart + CAROUSEL_HEIGHT_MOTION_MS), 0)
+  carousel.wobbleForControlHeight('lowered')
+  reducedMotion = true
+  assert.equal(carousel.getHeightMotionOffset(now + 100), 0)
+  reducedMotion = false
+  assert.equal(carousel.getHeightMotionOffset(now + 150), 0)
+  carousel.wobbleForControlHeight('lowered')
+  carousel.setActive(false)
+  assert.equal(carousel.getHeightMotionOffset(now + 100), 0)
+  assert.equal(properties.get('--carousel-preview-motion-y'), '0px')
+})
 
 test('zoom refresh restores promotion on the next frame and limits repaint frequency', () => {
   const refresh = createNanoscaleRasterRefresh()

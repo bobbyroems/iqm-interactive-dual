@@ -1,4 +1,9 @@
-import { advanceCarouselSpring, createCarouselSpring } from './carousel-spring.js'
+import {
+  advanceCarouselSpring,
+  CAROUSEL_HEIGHT_MOTION_MS,
+  carouselHeightMotionOffset,
+  createCarouselSpring
+} from './carousel-spring.js'
 import { sound } from './kiosk-audio.js'
 import { getModuleNavigationGridLayout } from './module-navigation-projection.js'
 
@@ -58,6 +63,7 @@ export class ModuleCarousel {
     this.previewMotion = null
     this.previewMotions = []
     this.previewMotionFrame = 0
+    this.heightMotion = null
     this.active = false
 
     this.handleCardClick = this.handleCardClick.bind(this)
@@ -135,6 +141,29 @@ export class ModuleCarousel {
   stopPreviewMotion() {
     window.cancelAnimationFrame(this.previewMotionFrame)
     this.previewMotionFrame = 0
+    this.heightMotion = null
+    this.root.style.setProperty('--carousel-preview-motion-y', '0px')
+  }
+
+  wobbleForControlHeight(position) {
+    const DELAY = 100 // Delay in milliseconds before starting the wobble
+    if (!this.active || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    this.heightMotion = {
+      startedAt: performance.now() + DELAY,
+      direction: position === 'lowered' ? 1 : -1
+    }
+    this.schedulePreviewMotion()
+  }
+
+  getHeightMotionOffset(now) {
+    if (!this.heightMotion) return 0
+    const elapsed = now - this.heightMotion.startedAt
+    if (!this.active || elapsed >= CAROUSEL_HEIGHT_MOTION_MS ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.heightMotion = null
+      return 0
+    }
+    return carouselHeightMotionOffset(elapsed, this.heightMotion.direction)
   }
 
   /** Only the visible menu is allowed to decode its video or run its motion RAF. */
@@ -151,6 +180,7 @@ export class ModuleCarousel {
     this.previewMotionFrame = 0
     if (!this.active || !this.previewMotions.length) return
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    this.root.style.setProperty('--carousel-preview-motion-y', `${this.getHeightMotionOffset(now)}px`)
     for (const motion of this.previewMotions) {
       const rect = motion.card.getBoundingClientRect()
       const centerX = rect.left + rect.width / 2

@@ -84,11 +84,31 @@ test('serializes the 300 ms transition and reset cancels any in-flight motion', 
 
 test('reduced motion switches instantly without locking the button', () => {
   const { root, button } = fixture()
-  const dispose = mountModuleControlHeight({ root })
+  const motions = []
+  const dispose = mountModuleControlHeight({ root, onMotion: position => motions.push(position) })
   button.click()
   assert.equal(root.dataset.controlPosition, 'lowered')
   assert.equal(root.dataset.controlMotion, undefined)
   assert.equal(button.disabled, false)
+  assert.deepEqual(motions, [])
+  dispose()
+})
+
+test('notifies secondary motion in both directions, but not on mount or reset', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { root, button } = fixture({ reducedMotion: false })
+  const motions = []
+  const dispose = mountModuleControlHeight({ root, onMotion: position => motions.push(position) })
+  assert.deepEqual(motions, [])
+  button.click()
+  assert.deepEqual(motions, ['lowered'])
+  button.click()
+  assert.deepEqual(motions, ['lowered'])
+  t.mock.timers.tick(300)
+  button.click()
+  assert.deepEqual(motions, ['lowered', 'raised'])
+  resetModuleControlHeight()
+  assert.deepEqual(motions, ['lowered', 'raised'])
   dispose()
 })
 

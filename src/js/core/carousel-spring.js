@@ -1,3 +1,12 @@
+export const CAROUSEL_HEIGHT_MOTION_MS = 800
+export const INTENSITY = 80
+
+export function carouselHeightMotionOffset(elapsedMs, direction) {
+  if (elapsedMs <= 0 || elapsedMs >= CAROUSEL_HEIGHT_MOTION_MS) return 0
+  const progress = elapsedMs / CAROUSEL_HEIGHT_MOTION_MS
+  return -direction * INTENSITY * Math.sin(progress * Math.PI * 4) * (1 - progress) ** 3
+}
+
 export function createCarouselSpring(size) {
   const stiffness = 46 + (size % 7) * 7
   return {

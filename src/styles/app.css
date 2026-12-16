@@ -507,6 +507,13 @@
   height: 100%;
 }
 
+.module-card__preview-portal,
+.module-card__preview-swing,
+.module-card__visual > .module-card__preview-image,
+.module-card__shape-scene[data-shape-fallback="shown"] .ss {
+  translate: 0 var(--carousel-preview-motion-y, 0px);
+}
+
 /* Preview cards can reuse only the floor pass from the shared navigation
    renderer. Media stays above it and keeps the carousel gesture surface. */
 .module-card__shape-scene[data-navigation-grid-only] {

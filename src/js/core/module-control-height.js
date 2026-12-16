@@ -12,7 +12,7 @@ export function resetModuleControlHeight() {
   setPosition('raised', false)
 }
 
-export function mountModuleControlHeight({ root, onActivity }) {
+export function mountModuleControlHeight({ root, onActivity, onMotion }) {
   const header = root.querySelector('.microsoft-header, .majorana-module__header')
   if (!header) throw new TypeError('Module height controls require a utility header.')
   header.dataset.heightHeader = ''
@@ -50,6 +50,7 @@ export function mountModuleControlHeight({ root, onActivity }) {
       button.disabled = false
       animationTimer = null
     }, 300)
+    onMotion?.(next)
   }
 
   const stopPropagation = event => event.stopPropagation()

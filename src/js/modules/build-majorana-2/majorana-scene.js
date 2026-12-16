@@ -195,7 +195,8 @@ export async function createMajoranaScene({
   onProgress,
   onReady,
   onComponentsReady,
-  navigationPreview = false
+  navigationPreview = false,
+  getHeightMotionOffset = () => 0
 }) {
   throwIfAborted(signal)
   if (!(initialHost instanceof HTMLElement)) {
@@ -2294,7 +2295,10 @@ export async function createMajoranaScene({
         ? navigationSway.offset * modelDiameter * MAJORANA_NAVIGATION_SWAY.translationScale
         : 0
       motionRoot.position.y = isNavigationPreview
-        ? 0
+        ? !reducedMotion.matches && !portalViewportSession
+          ? -(getHeightMotionOffset(now) / Math.max(1, host.offsetHeight)) *
+            2 * introBaseCameraDistance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+          : 0
         : Math.sin(time * 0.72) * modelDiameter * 0.008 * floatWeight
     }
 

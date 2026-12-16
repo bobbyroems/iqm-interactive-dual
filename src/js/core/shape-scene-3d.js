@@ -1106,7 +1106,7 @@ function buildShapeMesh(THREE, RoundedBoxGeometry, def, radius, material, makeMa
   return group
 }
 
-export async function createShapeScenePool({ hosts, isVisible, onActivity }) {
+export async function createShapeScenePool({ hosts, isVisible, onActivity, getHeightMotionOffset = () => 0 }) {
   let THREE
   let RoomEnvironment
   let RoundedBoxGeometry
@@ -1927,6 +1927,7 @@ export async function createShapeScenePool({ hosts, isVisible, onActivity }) {
         def,
         material,
         carouselSpring,
+        heightMotionY: 0,
         loop: def.loop ?? null
       }
     })
@@ -2249,6 +2250,7 @@ export async function createShapeScenePool({ hosts, isVisible, onActivity }) {
 
     const seconds = now / 1000
     const animate = !reducedMotion.matches
+    const heightMotionOffset = animate ? getHeightMotionOffset(now) : 0
     const dpr = Math.min(window.devicePixelRatio || 1, 2)
 
     /* Measure pass: collect on-screen rects and find the centre card. */
@@ -2334,12 +2336,19 @@ export async function createShapeScenePool({ hosts, isVisible, onActivity }) {
       entry.prevFrameAt = now
 
       if (!animate) {
-        for (const shape of entry.shapes) shape.group.userData.applyReducedMotion?.()
+        for (const shape of entry.shapes) {
+          shape.group.position.y += shape.heightMotionY
+          shape.heightMotionY = 0
+          shape.group.userData.applyReducedMotion?.()
+        }
       }
 
       if (animate) {
         const dt = Math.min(dtSeconds || 0.033, 0.066)
         const drive = Math.max(-3, Math.min(3, slideVelocity))
+        const heightMotionY = heightMotionOffset
+          ? (heightMotionOffset / Math.max(1, entry.host.offsetHeight)) * frustumHeight
+          : 0
         const entrySeconds = seconds - (entry.sceneEpoch ?? 0)
         entry.lastLocalSeconds = entrySeconds
 
@@ -2447,7 +2456,8 @@ export async function createShapeScenePool({ hosts, isVisible, onActivity }) {
           shape.group.position.x =
             shape.baseX + springOffset * Math.cos(stageAngle) + loopX
           shape.group.position.z = springOffset * Math.sin(stageAngle)
-          shape.group.position.y = shape.baseY + loopY
+          shape.heightMotionY = heightMotionY
+          shape.group.position.y = shape.baseY + loopY - heightMotionY
           shape.group.rotation.z = springOffset * 0.4
 
           /* Entrance: supporting shapes pop in; core objects are always present. */

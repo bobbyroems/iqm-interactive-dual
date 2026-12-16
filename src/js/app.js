@@ -222,6 +222,9 @@ export class KioskApp {
     this.screenControlHeightDisposers = ['attract', 'menu'].map(screen =>
       mountModuleControlHeight({
         root: this.root.querySelector(`[data-screen="${screen}"]`),
+        onMotion: screen === 'menu'
+          ? position => this.moduleCarousel.wobbleForControlHeight(position)
+          : undefined,
         onActivity: () => {
           if (this.router.currentScreen === 'attract') this.armIdle()
           else this.onActivity()
@@ -289,6 +292,7 @@ export class KioskApp {
 
     this.shapeScenePoolPromise = createShapeScenePool({
       hosts,
+      getHeightMotionOffset: now => this.moduleCarousel.getHeightMotionOffset(now),
       onActivity: this.onActivity,
       isVisible: () =>
         this.router.currentScreen === 'menu' ||
@@ -347,7 +351,7 @@ export class KioskApp {
       startAmbient()
     }, true)
 
-    document.addEventListener('contextmenu', event => event.preventDefault())
+    // document.addEventListener('contextmenu', event => event.preventDefault())
     document.addEventListener('dragstart', event => event.preventDefault())
 
     window.addEventListener('keydown', event => {
@@ -565,6 +569,7 @@ export class KioskApp {
       host,
       signal: abortController.signal,
       navigationPreview: true,
+      getHeightMotionOffset: now => this.moduleCarousel.getHeightMotionOffset(now),
       onActivity: this.onActivity,
       onReady: () => {
         if (abortController.signal.aborted) return
