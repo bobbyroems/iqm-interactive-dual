@@ -168,6 +168,8 @@ async function runScenario({ url, browser }) {
   assert.equal(await run('document.activeElement.getAttribute("name")'), 'rating')
   assert.equal(await run('document.querySelector(".feedback-modal [type=submit]").disabled'), true)
   assert.equal(await run('document.querySelectorAll(".feedback-modal input").length'), 5)
+  assert.equal(await run('document.querySelector(".feedback-rating legend")'), null,
+    'the visible rating legend is removed')
   await run('document.querySelector("#feedback-title").click()')
   assert.equal(await run('__kioskApp.feedback.isOpen()'), true)
   await run('document.querySelector(".feedback-overlay").click()')
@@ -176,19 +178,81 @@ async function runScenario({ url, browser }) {
   await run('document.querySelector(".feedback-launcher").click()')
   await run(`document.querySelector('.feedback-star input[value="4"]').click()`)
   assert.equal(await run('document.querySelectorAll(".feedback-star[data-selected=true]").length'), 4)
+  assert.deepEqual(await run(`[...document.querySelectorAll('#feedback-rating-guide span')]
+    .map(element => element.textContent)`), ['Not great', 'Excellent'],
+  'endpoint labels remain visible after selecting a rating')
+  const ratingLayout = await run(`(() => {
+    const row = document.querySelector('.feedback-stars');
+    const rowRect = row.getBoundingClientRect();
+    const style = getComputedStyle(row);
+    const guide = row.querySelector('.feedback-rating-label');
+    const guideStyle = getComputedStyle(guide);
+    const firstLabelRange = document.createRange();
+    firstLabelRange.selectNodeContents(guide.firstElementChild);
+    const stars = [...row.querySelectorAll('.feedback-star')].map(el => el.getBoundingClientRect());
+    const labels = [...document.querySelectorAll('#feedback-rating-guide span')].map(el => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect();
+    });
+    const scale = stars[0].width / parseFloat(getComputedStyle(row.querySelector('.feedback-star')).width);
+    return {
+      background: style.backgroundColor,
+      radius: parseFloat(style.borderRadius),
+      gaps: stars.slice(1).map((rect, index) => (rect.left - stars[index].right) / scale),
+      leftOffset: (labels[0].left + labels[0].right - stars[0].left - stars[0].right) / (2 * scale),
+      rightOffset: (labels[1].left + labels[1].right - stars[4].left - stars[4].right) / (2 * scale),
+      padding: [guideStyle.paddingTop, guideStyle.paddingRight, guideStyle.paddingBottom, guideStyle.paddingLeft],
+      firstLabelLines: firstLabelRange.getClientRects().length,
+      contained: labels.every(rect => rect.left >= rowRect.left && rect.right <= rowRect.right &&
+        rect.top >= stars[0].bottom && rect.bottom <= rowRect.bottom),
+      nested: Boolean(row.querySelector('.feedback-rating-label'))
+    };
+  })()`)
+  assert.notEqual(ratingLayout.background, 'rgba(0, 0, 0, 0)')
+  assert.ok(ratingLayout.radius > 0)
+  assert.ok(ratingLayout.gaps.every(gap => Math.abs(gap - 8) < 0.1), JSON.stringify(ratingLayout))
+  assert.ok(Math.abs(ratingLayout.leftOffset - 20) < 1, JSON.stringify(ratingLayout))
+  assert.ok(Math.abs(ratingLayout.rightOffset + 20) < 1, JSON.stringify(ratingLayout))
+  assert.deepEqual(ratingLayout.padding, ['0px', '40px', '0px', '40px'])
+  assert.equal(ratingLayout.firstLabelLines, 1)
+  assert.equal(ratingLayout.contained, true, JSON.stringify(ratingLayout))
+  assert.equal(ratingLayout.nested, true)
   await run(`document.querySelector('.feedback-stars input:checked').focus();
     document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
       key: 'Tab', shiftKey: true, bubbles: true, cancelable: true
     }))`)
   assert.equal(await run('document.activeElement.type'), 'submit')
-  assert.equal(await run(`(() => {
-    const modal = document.querySelector('.feedback-modal').getBoundingClientRect();
+  const modalLayout = await run(`(() => {
+    const element = document.querySelector('.feedback-modal');
+    const modal = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    const heading = document.querySelector('#feedback-title');
+    const headingRange = document.createRange();
+    headingRange.selectNodeContents(heading);
+    const headingText = headingRange.getBoundingClientRect();
     const stars = [...document.querySelectorAll('.feedback-star')].map(el => el.getBoundingClientRect());
     const actions = document.querySelector('.feedback-modal .feedback-actions').getBoundingClientRect();
-    return modal.left >= 0 && modal.top >= 0 && modal.right <= innerWidth &&
-      modal.bottom <= innerHeight && stars.every(rect => rect.width >= 44 && rect.height >= 44) &&
-      Math.abs(modal.width / modal.height - 1.22) < 0.02 && actions.top > modal.top + modal.height * 0.8;
-  })()`), true)
+    return {
+      inViewport: modal.left >= 0 && modal.top >= 0 && modal.right <= innerWidth && modal.bottom <= innerHeight,
+      touchTargets: stars.every(rect => rect.width >= 44 && rect.height >= 44),
+      starSizes: stars.map(rect => [rect.width, rect.height]),
+      widthReduction: 1 - parseFloat(style.width) / 1560,
+      heightReduction: 1 - parseFloat(style.height) / 1280,
+      fontSize: parseFloat(style.fontSize),
+      headingFontSize: parseFloat(getComputedStyle(heading).fontSize),
+      headingOffset: (headingText.left + headingText.right - modal.left - modal.right) / 2,
+      actionPosition: (actions.top - modal.top) / modal.height
+    };
+  })()`)
+  assert.equal(modalLayout.inViewport, true)
+  assert.equal(modalLayout.touchTargets, true, JSON.stringify(modalLayout))
+  assert.ok(modalLayout.widthReduction >= 0.24 && modalLayout.widthReduction <= 0.35, JSON.stringify(modalLayout))
+  assert.ok(modalLayout.heightReduction >= 0.29 && modalLayout.heightReduction <= 0.35, JSON.stringify(modalLayout))
+  assert.equal(modalLayout.fontSize, 40)
+  assert.equal(modalLayout.headingFontSize, 80)
+  assert.ok(Math.abs(modalLayout.headingOffset) < 1, JSON.stringify(modalLayout))
+  assert.ok(modalLayout.actionPosition > 0.8, JSON.stringify(modalLayout))
   await run(`globalThis.__originalTransaction = IDBDatabase.prototype.transaction;
     IDBDatabase.prototype.transaction = function(...args) {
       if (this.name === 'iqm-feedback' && args[1] === 'readwrite') {
@@ -208,7 +272,7 @@ async function runScenario({ url, browser }) {
   assert.equal((await store.getState()).preferences.enabled, true)
   await run('IDBDatabase.prototype.transaction = __originalTransaction; void 0')
   await run('document.querySelector(".feedback-snackbar button").click()')
-  await waitFor('document.querySelector(".feedback-snackbar").textContent.includes("Thank you!")')
+  await waitFor('document.querySelector(".feedback-snackbar").textContent.includes("Thank you for your feedback!")')
   assert.equal(await run('__kioskApp.feedback.isOpen()'), false)
   assert.equal(await run('document.querySelector("#kiosk-settings").inert'), false)
   assert.equal(await run(`(() => {
@@ -246,6 +310,9 @@ async function runScenario({ url, browser }) {
   assert.equal(await run('__kioskApp.router.currentScreen'), 'attract')
   await run('__kioskApp.openMenu(); document.querySelector(".feedback-launcher").click()')
   assert.equal(await run('document.querySelectorAll(".feedback-star input:checked").length'), 0)
+  assert.deepEqual(await run(`[...document.querySelectorAll('#feedback-rating-guide span')]
+    .map(element => element.textContent)`), ['Not great', 'Excellent'],
+  'reopening the modal preserves the endpoint labels')
   assert.equal(await run(`document.querySelector('.feedback-star input[value="2"]').click();
     document.querySelector('.feedback-modal form').requestSubmit();
     const closed = !__kioskApp.feedback.isOpen();
@@ -269,7 +336,93 @@ async function runScenario({ url, browser }) {
   assert.deepEqual((await store.getState()).preferences, { enabled: true, delaySeconds: 0 },
     'the visitor toggle preserves the configured prompt delay')
   assert.equal(await run('document.querySelector(".feedback-controls__message").hidden'), true)
+  await run('__kioskApp.openModule("qubit-explorer")')
+  await waitFor('!__kioskApp.isOpeningExperience')
+  await run(`(async () => {
+    const { createUpNextPopup } = await import('/__feedback-up-next.js');
+    globalThis.__ratingPopup = createUpNextPopup({
+      title: 'Feedback check', onContinue() {}, onRestart() {}
+    });
+    __kioskApp.stage.append(__ratingPopup.element);
+    __ratingPopup.raise(0);
+  })()`)
+  await waitFor('__ratingPopup.element.dataset.showing === "true"')
+  await sleep(500)
+  assert.equal(await run(`(() => {
+    const popup = __ratingPopup.element;
+    const panel = popup.querySelector('.kiosk-up-next-popup__panel');
+    const rows = ['.kiosk-up-next-popup__visual', '[data-popup-go]', '[data-popup-restart]']
+      .map(selector => popup.querySelector(selector));
+    const rect = panel.getBoundingClientRect();
+    const style = getComputedStyle(panel);
+    return rows.every(row => {
+      const bounds = row.getBoundingClientRect();
+      return row.parentElement === panel && Math.abs(bounds.left - rect.left) < 1 &&
+        Math.abs(bounds.right - rect.right) < 1 && bounds.top >= rect.top &&
+        bounds.bottom <= rect.bottom + 0.1;
+    }) && style.backgroundImage !== 'none' && style.overflow === 'clip' &&
+      parseFloat(style.borderRadius) > 0 &&
+      panel.nextElementSibling?.classList.contains('feedback-stars--compact');
+  })()`), true, 'artwork, title and restart rows share one rounded card; feedback is a separate sibling below')
+  assert.equal(await run(`(() => {
+    const popup = __ratingPopup.element;
+    const panel = popup.querySelector('.kiosk-up-next-popup__panel').getBoundingClientRect();
+    const rating = popup.querySelector('.feedback-stars--compact');
+    const rect = rating.getBoundingClientRect();
+    return !rating.hidden && rect.top > panel.bottom &&
+      Math.abs(rect.left - panel.left) < 1 && Math.abs(rect.width - panel.width) < 1 &&
+      rect.bottom <= innerHeight && rating.querySelectorAll('input').length === 5 &&
+      rating.querySelectorAll('.feedback-rating-label span').length === 2 &&
+      !rating.querySelector('button, h2');
+  })()`), true, 'compact stars and labels are below the Up next panel with no modal chrome')
+  await run('document.querySelector("[data-feedback-enabled]").click()')
+  await waitFor('__ratingPopup.element.querySelector(".feedback-stars--compact").hidden')
+  await run('document.querySelector("[data-feedback-enabled]").click()')
+  await waitFor('!__ratingPopup.element.querySelector(".feedback-stars--compact").hidden')
+  await run(`globalThis.__compactOriginalTransaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function(...args) {
+      if (this.name === 'iqm-feedback' && args[1] === 'readwrite') {
+        throw new DOMException('Test: compact storage failed.', 'QuotaExceededError');
+      }
+      return __compactOriginalTransaction.apply(this, args);
+    };
+    __ratingPopup.element.querySelector('input[value="5"]').click();`)
+  await waitFor('document.querySelector(".feedback-snackbar").textContent.includes("compact storage failed")')
+  assert.equal((await store.getState()).stats.count, 2)
+  assert.equal(await run('__ratingPopup.element.querySelector(".feedback-stars--compact").hidden'), false,
+    'a failed save does not count as having rated')
+  await run(`IDBDatabase.prototype.transaction = __compactOriginalTransaction;
+    document.querySelector('.feedback-snackbar button').click();
+    __ratingPopup.element.querySelector('input[value="3"]').click();`)
+  await waitFor('document.querySelector(".feedback-snackbar").textContent.includes("Thank you for your feedback!")')
+  assert.equal((await store.getState()).stats.count, 3, 'rapid taps cannot duplicate the response')
+  const compactSaved = (await run(`__rawFeedback('iqm-feedback')`)).responses.at(-1)
+  assert.equal(compactSaved.rating, 5)
+  assert.equal(compactSaved.moduleId, 'qubit-explorer')
+  assert.equal(await run('__ratingPopup.element.querySelector(".feedback-stars--compact").hidden'), true)
+  await run('__ratingPopup.withdraw()')
+  await waitFor('__ratingPopup.element.hidden')
+  assert.equal(await run('__ratingPopup.element.querySelector(".feedback-stars--compact")'), null)
+  await run('__ratingPopup.raise(0)')
+  await waitFor('!__ratingPopup.element.hidden')
+  assert.equal(await run('__ratingPopup.element.querySelector(".feedback-stars--compact").hidden'), true,
+    'later popups in the same visit do not request another rating')
+  await run('__ratingPopup.dispose(); __kioskApp.openMenu()')
+  assert.equal(await run('__kioskApp.feedback.isOpen()'), false, 'compact feedback suppresses the menu prompt')
+  await run(`(async () => {
+    __kioskApp.goHome(); __kioskApp.openMenu();
+    __kioskApp.feedback.onScreen('module', { moduleId: 'qubit-explorer' });
+    const { createUpNextPopup } = await import('/__feedback-up-next.js');
+    globalThis.__newVisitPopup = createUpNextPopup({ title: 'Next visit', onContinue() {} });
+    __kioskApp.stage.append(__newVisitPopup.element);
+    __newVisitPopup.raise(0);
+  })()`)
+  await waitFor('!__newVisitPopup.element.hidden')
+  assert.equal(await run('__newVisitPopup.element.querySelector(".feedback-stars--compact").hidden'), false,
+    'a new visit can rate again')
   await run('__kioskApp.feedback.dispose()')
+  assert.equal(await run('__newVisitPopup.element.querySelector(".feedback-stars--compact")'), null)
+  await run('__newVisitPopup.dispose()')
   assert.equal(await run('Boolean(document.querySelector(".feedback-snackbar"))'), false)
   window.destroy()
   console.log(`Feedback ${browser ? 'browser (HTTP, no preload)' : 'Electron (packaged protocol)'} check passed: real IndexedDB, concurrent/aborted writes, corruption protection, reload persistence, modal/snackbar, retry and visitor-only settings.`)
@@ -280,9 +433,15 @@ async function main() {
   app.setPath('userData', path.join(directory, 'profile'))
   await app.whenReady()
   const renderer = createAppProtocolHandler({ rendererRoot: path.join(__dirname, '..', 'dist') })
-  const storageSource = await fs.readFile(path.join(__dirname, '..', 'src', 'js', 'addons', 'feedback', 'storage.js'), 'utf8')
-  const serve = request => new URL(request.url).pathname === '/__feedback-storage.js'
-    ? new Response(storageSource, { headers: { 'Content-Type': 'text/javascript' } })
+  const sources = new Map(await Promise.all([
+    ['/__feedback-storage.js', ['addons', 'feedback', 'storage.js']],
+    ['/__feedback-up-next.js', ['core', 'up-next-popup.js']],
+    ['/asset-url.js', ['core', 'asset-url.js']]
+  ].map(async ([url, parts]) => [
+    url, await fs.readFile(path.join(__dirname, '..', 'src', 'js', ...parts), 'utf8')
+  ])))
+  const serve = request => sources.has(new URL(request.url).pathname)
+    ? new Response(sources.get(new URL(request.url).pathname), { headers: { 'Content-Type': 'text/javascript' } })
     : renderer(request)
   protocol.handle(APP_PROTOCOL_SCHEME, serve)
   server = http.createServer(async (request, response) => {

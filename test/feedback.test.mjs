@@ -80,3 +80,20 @@ test('zero delay still requires a module; browsing the initial menu never prompt
   session.visit('module', { moduleId: 'qubit-explorer' }, immediate)
   assert.equal(session.visit('menu', {}, immediate), true)
 })
+
+test('a saved rating suppresses prompting for the visit and resets only on attract', () => {
+  const session = new FeedbackSession({ now: () => 0 })
+  const immediate = { enabled: true, delaySeconds: 0 }
+  session.visit('module', { moduleId: 'qubit-explorer' }, immediate)
+  session.markPrompted()
+  assert.equal(session.rated, false, 'dismissing a prompt does not count as a rating')
+  session.markRated()
+  assert.equal(session.rated, true)
+  assert.equal(session.visit('menu', {}, immediate), false)
+  session.visit('module', { moduleId: 'states-of-matter' }, immediate)
+  assert.equal(session.rated, true)
+  session.visit('attract', {}, immediate)
+  assert.equal(session.rated, false)
+  session.visit('module', { moduleId: 'qubit-explorer' }, immediate)
+  assert.equal(session.visit('menu', {}, immediate), true)
+})

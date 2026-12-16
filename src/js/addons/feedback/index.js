@@ -2,6 +2,21 @@ import { FeedbackSession } from './session.js'
 import { createFeedbackStore } from './storage.js'
 import { version as appVersion } from '../../../../package.json'
 
+function starsMarkup(name, guideId) {
+  return `
+    <div class="feedback-stars" role="group" aria-label="Your rating" aria-describedby="${guideId}">
+      ${[1, 2, 3, 4, 5].map(rating => `
+        <label class="feedback-star">
+          <input type="radio" name="${name}" value="${rating}" aria-label="${rating} ${rating === 1 ? 'star' : 'stars'}" required>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01Z"/></svg>
+        </label>`).join('')}
+      <p class="feedback-rating-label" id="${guideId}">
+        <span>Not great</span>
+        <span>Excellent</span>
+      </p>
+    </div>`
+}
+
 export function createFeedbackAddon({
   stage,
   settingsPanel,
@@ -27,16 +42,8 @@ export function createFeedbackAddon({
       aria-labelledby="feedback-title" aria-describedby="feedback-rating-guide" tabindex="-1">
       <h2 id="feedback-title">How is it going so far?</h2>
       <form>
-        <fieldset class="feedback-rating">
-          <legend>Your rating</legend>
-          <div class="feedback-stars">
-            ${[1, 2, 3, 4, 5].map(rating => `
-              <label class="feedback-star">
-                <input type="radio" name="rating" value="${rating}" aria-label="${rating} ${rating === 1 ? 'star' : 'stars'}" required>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01Z"/></svg>
-              </label>`).join('')}
-          </div>
-          <p class="feedback-rating-label" id="feedback-rating-guide" aria-live="polite">1 = Not great, 5 = Excellent</p>
+        <fieldset class="feedback-rating" aria-label="Your rating">
+          ${starsMarkup('rating', 'feedback-rating-guide')}
         </fieldset>
         <div class="feedback-actions">
           <button type="button" class="feedback-button" data-feedback-skip>Not now</button>
@@ -90,11 +97,23 @@ export function createFeedbackAddon({
   let visitorGeneration = 0
   let snackbarTimer = null
   let pendingResponse = null
+  const compactRatings = new Map()
+  let compactId = 0
 
   const listen = (element, type, listener, options = {}) => {
     element.addEventListener(type, listener, { ...options, signal: abort.signal })
   }
   const request = (method, payload) => api[method](payload)
+  const updateCompactRatings = () => {
+    for (const { element } of compactRatings.values()) {
+      const hidden = !state?.preferences.enabled || session.rated || session.screen !== 'module'
+      if (hidden && element.contains(document.activeElement)) {
+        element.parentElement.querySelector('[data-popup-go]').focus({ preventScroll: true })
+      }
+      element.hidden = hidden
+      for (const input of element.querySelectorAll('input')) input.disabled = saving
+    }
+  }
   const updateLauncher = () => {
     launcher.hidden = !state?.preferences.enabled || session.screen !== 'menu'
   }
@@ -102,6 +121,7 @@ export function createFeedbackAddon({
     state = next
     enabled.checked = state.preferences.enabled
     updateLauncher()
+    updateCompactRatings()
   }
   const hideSnackbar = () => {
     window.clearTimeout(snackbarTimer)
@@ -141,7 +161,6 @@ export function createFeedbackAddon({
     for (const star of overlay.querySelectorAll('.feedback-star')) {
       star.removeAttribute('data-selected')
     }
-    find('.feedback-rating-label').textContent = '1 = Not great, 5 = Excellent'
     inertElements = [...stage.children]
       .filter(element => element !== overlay)
       .map(element => [element, element.inert])
@@ -190,7 +209,6 @@ export function createFeedbackAddon({
     for (const star of overlay.querySelectorAll('.feedback-star')) {
       star.dataset.selected = String(Number(star.querySelector('input').value) <= rating)
     }
-    find('.feedback-rating-label').textContent = `${rating} of 5 stars`
   })
   const saveResponse = async response => {
     if (saving) return
@@ -199,15 +217,17 @@ export function createFeedbackAddon({
     launcher.disabled = true
     submit.disabled = true
     snackbarRetry.disabled = true
+    updateCompactRatings()
     const currentVisitor = visitorGeneration
     showSnackbar('Saving feedback...')
     try {
       const next = await request('submit', response)
       if (abort.signal.aborted) return
+      if (currentVisitor === visitorGeneration) session.markRated()
       renderState(next)
       pendingResponse = null
       if (currentVisitor === visitorGeneration) {
-        showSnackbar('Thank you! Your feedback has been saved.', { dismissAfterMs: 4000 })
+        showSnackbar('Thank you for your feedback!', { dismissAfterMs: 4000 })
       }
     } catch (error) {
       console.error('[feedback]', error)
@@ -218,8 +238,43 @@ export function createFeedbackAddon({
       saving = false
       launcher.disabled = false
       snackbarRetry.disabled = false
+      updateCompactRatings()
     }
   }
+  const removeCompactRating = popup => {
+    const compact = compactRatings.get(popup)
+    if (!compact) return
+    compact.abort.abort()
+    compact.element.remove()
+    compactRatings.delete(popup)
+  }
+  listen(stage, 'kiosk:up-next-show', event => {
+    const popup = event.target
+    removeCompactRating(popup)
+    const container = popup.querySelector('.kiosk-up-next-popup__content')
+    const wrapper = document.createElement('div')
+    const id = `feedback-compact-${++compactId}`
+    wrapper.innerHTML = starsMarkup(id, `${id}-guide`)
+    const element = wrapper.firstElementChild
+    element.classList.add('feedback-stars--compact')
+    element.setAttribute('data-clarity-mask', 'true')
+    const compactAbort = new AbortController()
+    compactRatings.set(popup, { element, abort: compactAbort })
+    container.append(element)
+    element.addEventListener('change', event => {
+      const input = event.target
+      if (!input.matches('input[type="radio"]') || saving || session.rated || !state?.preferences.enabled) return
+      const rating = Number(input.value)
+      for (const star of element.querySelectorAll('.feedback-star')) {
+        star.dataset.selected = String(Number(star.querySelector('input').value) <= rating)
+      }
+      onActivity()
+      session.markPrompted()
+      void saveResponse({ rating, reasons: [], moduleId: session.lastModuleId })
+    }, { signal: compactAbort.signal })
+    updateCompactRatings()
+  })
+  listen(stage, 'kiosk:up-next-hide', event => removeCompactRating(event.target))
   listen(snackbarRetry, 'click', () => {
     if (pendingResponse) void saveResponse(pendingResponse)
   })
@@ -280,6 +335,7 @@ export function createFeedbackAddon({
       }
       const shouldPrompt = session.visit(screen, options, state?.preferences)
       updateLauncher()
+      updateCompactRatings()
       if (shouldPrompt) show()
     },
     isOpen: () => open,
@@ -288,6 +344,7 @@ export function createFeedbackAddon({
       close({ restoreFocus: false })
       hideSnackbar()
       abort.abort()
+      for (const popup of compactRatings.keys()) removeCompactRating(popup)
       launcher.remove()
       overlay.remove()
       controls.remove()

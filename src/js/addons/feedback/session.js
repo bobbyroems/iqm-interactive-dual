@@ -8,6 +8,7 @@ export class FeedbackSession {
     this.startedAt = null
     this.lastModuleId = null
     this.prompted = false
+    this.rated = false
     this.screen = 'attract'
   }
 
@@ -26,5 +27,10 @@ export class FeedbackSession {
 
   markPrompted() {
     this.prompted = true
+  }
+
+  markRated() {
+    this.rated = true
+    this.markPrompted()
   }
 }

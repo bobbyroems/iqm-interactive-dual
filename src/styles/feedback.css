@@ -31,12 +31,12 @@
 .feedback-modal {
   display: flex;
   flex-direction: column;
-  width: 1560px;
+  width: 1180px;
   max-width: 100%;
-  min-height: 1280px;
+  min-height: 896px;
   max-height: 3400px;
   overflow: auto;
-  padding: 160px 100px 100px;
+  padding: 64px 32px;
   border: 2px solid var(--color-line);
   border-radius: 48px;
   background: var(--color-panel);
@@ -47,6 +47,7 @@
 
 .feedback-modal h2 {
   margin: 0;
+  text-align: center;
   font: 600 80px/1.1 var(--font-display);
 }
 
@@ -54,7 +55,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  margin-top: 144px;
+  margin-top: 64px;
 }
 
 .feedback-modal p {
@@ -69,22 +70,26 @@
   border: 0;
 }
 
-.feedback-modal legend {
-  margin-bottom: 28px;
-  font-weight: 600;
+.feedback-rating {
+  align-self: center;
+  max-width: 100%;
 }
 
 .feedback-stars {
-  display: flex;
-  justify-content: space-between;
-  gap: 20px;
+  display: grid;
+  grid-template-columns: repeat(5, 208px);
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 32px;
+  background: rgba(42, 68, 111, 0.06);
 }
 
 .feedback-star {
   position: relative;
   display: grid;
-  width: 180px;
-  height: 180px;
+  width: 208px;
+  height: 208px;
   place-items: center;
   border-radius: 24px;
   cursor: pointer;
@@ -118,9 +123,49 @@
 }
 
 .feedback-rating-label {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   min-height: 60px;
-  margin: 24px 0 48px;
+  margin: 0;
+  padding: 0 40px;
   text-align: center;
+}
+
+.feedback-rating-label span:first-child {
+  justify-self: center;
+  white-space: nowrap;
+}
+
+.feedback-rating-label span:last-child {
+  grid-column: 5;
+}
+
+.feedback-stars--compact {
+  position: relative;
+  grid-template-columns: repeat(5, 184px);
+  padding: 24px;
+  color: var(--color-navy);
+  background: rgba(254, 254, 254, 0.9);
+  font: 32px/1.5 var(--font-text);
+}
+
+.feedback-stars--compact .feedback-star {
+  width: 184px;
+  height: 160px;
+}
+
+.feedback-stars--compact .feedback-star svg {
+  width: 116px;
+  height: 116px;
+}
+
+.feedback-stars--compact .feedback-rating-label {
+  min-height: 48px;
+}
+
+.feedback-stars--compact[hidden] {
+  display: none;
 }
 
 .feedback-actions {

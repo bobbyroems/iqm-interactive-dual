@@ -119,7 +119,9 @@ an unexplained abstract sphere.
 ## Visitor feedback
 
 The menu's **Give feedback** button opens a touch-friendly, keyboard-accessible
-modal with a required 1–5-star rating, a rating guide and bottom-aligned
+modal with a required 1–5-star rating in a compact, shared rounded background,
+“Not great” / “Excellent” labels centered under the outer stars inside that background,
+a centered heading, and bottom-aligned
 **Not now** / **Send feedback** actions. No names, contact details, quick reasons
 or written comments are collected.
 **Send feedback** immediately closes the modal. A snackbar at the bottom of the
@@ -127,6 +129,14 @@ viewport shows saving progress, then confirms success for four seconds once the
 IndexedDB transaction commits. A storage failure instead leaves an error snackbar
 with **Retry**, preserving the submitted rating without reopening the modal.
 Tapping the background overlay also dismisses the modal without submitting.
+
+Up-next popups also offer a compact star rating directly beneath their panel,
+including the “Not great” / “Excellent” labels but no heading or action buttons.
+Tapping a star saves immediately and shows “Thank you for your feedback!”.
+This rating is shown only while feedback is enabled and no rating has been saved
+during the current visit. A saved rating also suppresses the automatic menu
+prompt; returning to the attract screen starts a new visit. Failed saves keep
+the rating available and expose the snackbar's **Retry** action.
 
 Automatic feedback is enabled by default. After 60 seconds within a visitor
 session, the next deliberate return from a module to the menu offers the modal.

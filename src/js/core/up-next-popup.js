@@ -85,11 +85,12 @@ function popupMarkup({ chip, title, visual, restartLabel }) {
     <div class="kiosk-up-next-popup" data-up-next-popup data-kiosk-chrome hidden>
       <div class="kiosk-up-next-popup__scrim" data-popup-scrim></div>
       <div
-        class="kiosk-up-next-popup__panel"
+        class="kiosk-up-next-popup__content"
         role="dialog"
         aria-modal="true"
         aria-label="Up next: ${escapeHtml(title)}"
       >
+      <div class="kiosk-up-next-popup__panel">
         <div class="kiosk-up-next-popup__visual">
           ${visualMarkup(visual)}
           <button
@@ -99,7 +100,6 @@ function popupMarkup({ chip, title, visual, restartLabel }) {
             aria-label="Stay in this module"
           >${CLOSE_ICON}</button>
         </div>
-
         <button class="kiosk-up-next-popup__go" type="button" data-popup-go>
           <span class="kiosk-up-next-popup__label">
             <span class="kiosk-up-next-popup__chip">${escapeHtml(chip)}</span>
@@ -115,6 +115,7 @@ function popupMarkup({ chip, title, visual, restartLabel }) {
             aria-hidden="true"
           >${RESTART_ICON}</span>
         </button>
+      </div>
       </div>
     </div>
   `
@@ -151,6 +152,7 @@ export function createUpNextPopup({
 
   function close(notify) {
     if (disposed || element.hidden) return
+    element.dispatchEvent(new CustomEvent('kiosk:up-next-hide', { bubbles: true }))
     delete element.dataset.showing
     if (exitTimer !== null) window.clearTimeout(exitTimer)
     exitTimer = window.setTimeout(() => {
@@ -240,6 +242,7 @@ export function createUpNextPopup({
            backstop for a detach that skipped it. */
         if (disposed || !element.isConnected) return
         element.hidden = false
+        element.dispatchEvent(new CustomEvent('kiosk:up-next-show', { bubbles: true }))
         /* Two frames: the first commits the resting state, the second lets the
            transition run. Both in one frame and the panel simply appears. */
         window.requestAnimationFrame(() => {
@@ -258,6 +261,7 @@ export function createUpNextPopup({
     },
 
     dispose() {
+      element.dispatchEvent(new CustomEvent('kiosk:up-next-hide', { bubbles: true }))
       disposed = true
       listeners.abort()
       if (revealTimer !== null) window.clearTimeout(revealTimer)
